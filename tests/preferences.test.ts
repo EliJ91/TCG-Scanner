@@ -16,6 +16,13 @@ describe('browser-cached camera preferences',()=>{
     cacheSettings(restored);
     expect(readCachedSettings()).not.toHaveProperty('stackCards');
   });
+  it.each([false,true])('discards the retired newest-first preference (%s) while preserving other choices',galleryNewestFirst=>{
+    cacheSettings({...defaults,galleryNewestFirst,zoom:1.8,quality:0.9});
+    const restored=normalizeSettings(readCachedSettings());
+    expect(restored).toEqual({...defaults,zoom:1.8,quality:0.9});
+    cacheSettings(restored);
+    expect(readCachedSettings()).not.toHaveProperty('galleryNewestFirst');
+  });
   it('migrates the old slow-capture setting and rounds saved delays to the nearest stop',()=>{
     expect(normalizeSettings({stabilityMs:1200,zoom:2}).stabilityMs).toBe(100);
     expect(normalizeSettings({captureVersion:2,stabilityMs:220}).stabilityMs).toBe(100);

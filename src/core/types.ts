@@ -4,7 +4,7 @@ export interface Settings extends ImageAdjustments {
   captureMode: 'auto' | 'manual'; zoom: number;
   autoZoom: boolean; autoZoomInterval: number; autoZoomOutPercent: number;
   stabilityMs: number; sensitivity: number; quality: number;
-  volume: number; muted: boolean; galleryNewestFirst: boolean; flipInterface: boolean;
+  volume: number; muted: boolean; flipInterface: boolean;
   resolution: number; useImageCapture: boolean; batchTarget: number;
 }
 export const motionSensitivityRange = { min: 0.99, max: 1, step: 0.0001 } as const;
@@ -14,7 +14,7 @@ export const defaults: Settings = {
   captureVersion: 3, cameraId: '', torch: false,
   captureMode: 'auto', zoom: 1, stabilityMs: 100, sensitivity: motionSensitivityRange.min, quality: 1,
   autoZoom: false, autoZoomInterval: 10, autoZoomOutPercent: 20,
-  volume: 0.6, muted: false, galleryNewestFirst: false, flipInterface: false,
+  volume: 0.6, muted: false, flipInterface: false,
   resolution: 2560, useImageCapture: false, batchTarget: 50,
 };
 export const photoWaitTimes: readonly number[] = [10, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];

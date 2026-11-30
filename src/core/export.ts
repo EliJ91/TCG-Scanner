@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { filename, ordered, type Scan } from './types';
-export async function createZip(scans: Scan[], onProgress: (percent: number) => void, newestFirst = false) {
+export async function createZip(scans: Scan[], onProgress: (percent: number) => void) {
   const zip = new JSZip();
   const usedNames = new Set<string>();
   const nextTimestamps = new Map<number, number>();
@@ -15,7 +15,6 @@ export async function createZip(scans: Scan[], onProgress: (percent: number) => 
     nextTimestamps.set(capturedAt, timestamp + 1);
     return { scan, name };
   });
-  if (newestFirst) files.reverse();
   for (const { scan, name } of files) zip.file(name, await scan.blob.arrayBuffer());
   return zip.generateAsync({ type: 'blob', compression: 'STORE', streamFiles: true }, meta => onProgress(Math.round(meta.percent)));
 }

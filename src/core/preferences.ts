@@ -2,10 +2,10 @@ import { autoZoomOutLevels, defaults, motionSensitivityRange, photoWaitTimes, va
 import { normalizeImageAdjustments } from './image-adjustments';
 const key = 'cardslinger-settings';
 const batchNameKey = 'cardslinger-custom-batch-name';
-type SavedSettings = Partial<Settings> & { lockCamera?: boolean; debug?: boolean; focusLocked?: boolean; focusDistance?: number | null; autoAdjustZoom?: boolean; stackCards?: boolean };
+type SavedSettings = Partial<Settings> & { lockCamera?: boolean; debug?: boolean; focusLocked?: boolean; focusDistance?: number | null; autoAdjustZoom?: boolean; stackCards?: boolean; galleryNewestFirst?: boolean };
 /** Migrate saved settings to the current controls. */
 export function normalizeSettings(saved?: SavedSettings): Settings {
-  const { lockCamera: _lockCamera, debug: _debug, focusLocked: _focusLocked, focusDistance: _focusDistance, autoAdjustZoom: _autoAdjustZoom, stackCards: _stackCards, ...current } = saved ?? {};
+  const { lockCamera: _lockCamera, debug: _debug, focusLocked: _focusLocked, focusDistance: _focusDistance, autoAdjustZoom: _autoAdjustZoom, stackCards: _stackCards, galleryNewestFirst: _galleryNewestFirst, ...current } = saved ?? {};
   const next = { ...defaults, ...current };
   Object.assign(next, normalizeImageAdjustments(current));
   const version = current.captureVersion ?? 0;

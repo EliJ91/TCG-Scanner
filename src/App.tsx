@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { ArrowDownToLine, ArrowDownUp, ArrowLeft, ArrowRight, Camera, Check, CheckCheck, ChevronRight, CircleHelp, Coffee, Focus, Images, Layers3, LoaderCircle, Menu, MessageSquare, Minus, Pause, Pencil, Play, Plus, RotateCw, ScanLine, Settings2, ShieldCheck, Square, Trash2, TriangleAlert, Volume2, X, Zap } from 'lucide-react';
 import { FeedbackForm } from './FeedbackForm';
 import { useScanner, type ScannerAlert } from './useScanner';
@@ -55,10 +55,9 @@ function OriginalPhoto({ id, load }: { id: string; load(id: string): Promise<Blo
 
 type DownloadResult = { nameError?: string };
 
-function BatchExport({ batch, scans, newestFirst, saving, disabled, rename, close, completed }: {
+function BatchExport({ batch, scans, saving, disabled, rename, close, completed }: {
   batch: Batch;
   scans: Scan[];
-  newestFirst: boolean;
   saving: boolean;
   disabled: boolean;
   rename(name: string): Promise<void>;
@@ -66,7 +65,7 @@ function BatchExport({ batch, scans, newestFirst, saving, disabled, rename, clos
   completed(result: DownloadResult): void;
 }) {
   const [name, setName] = useState(batch.name);
-  const [build, setBuild] = useState<{ progress: number } | { blob: Blob; scans: Scan[]; newestFirst: boolean } | { error: string }>({ progress: 0 });
+  const [build, setBuild] = useState<{ progress: number } | { blob: Blob; scans: Scan[] } | { error: string }>({ progress: 0 });
   const [downloading, setDownloading] = useState(false);
   const [actionError, setActionError] = useState('');
   const [result, setResult] = useState<DownloadResult>();
@@ -79,16 +78,16 @@ function BatchExport({ batch, scans, newestFirst, saving, disabled, rename, clos
     setBuild({ progress: 0 });
     void createZip(scans, progress => {
       if (current) setBuild(previous => 'progress' in previous && previous.progress === progress ? previous : { progress });
-    }, newestFirst).then(blob => {
-      if (current) setBuild({ blob, scans, newestFirst });
+    }).then(blob => {
+      if (current) setBuild({ blob, scans });
     }).catch(error => {
       if (current) setBuild({ error: `Could not prepare the ZIP. ${message(error)}` });
     });
     return () => { current = false; };
-  }, [scans, newestFirst, saving]);
+  }, [scans, saving]);
 
   const archiveName = archiveFilename(name, batch.number);
-  const file = 'blob' in build && build.scans === scans && build.newestFirst === newestFirst
+  const file = 'blob' in build && build.scans === scans
     ? new File([build.blob], archiveName, { type: 'application/zip' }) : undefined;
   const ready = !!file && !disabled && !downloading;
 
@@ -171,14 +170,12 @@ export default function App() {
   const sizeDisabled = !s.loaded || s.session === 'starting' || s.pending > 0 || working;
   const batchReserved = s.batchAtLimit;
   const progress = Math.min(100, count / quantity * 100);
-  const newestFirst = s.settings.galleryNewestFirst;
-  const galleryScans = useMemo(() => newestFirst ? [...s.scans].reverse() : s.scans, [newestFirst, s.scans]);
+  const galleryScans = s.scans;
   const selectedCount = gallerySelection?.size ?? 0;
   const activeIndex = selected ? galleryScans.findIndex(scan => scan.id === selected) : -1;
   const requestedPhoto = galleryScans[activeIndex];
   const reviewedPhoto = useReviewPhoto(requestedPhoto);
   const active = reviewedPhoto?.scan ?? requestedPhoto;
-  const captureIndex = (index: number) => newestFirst ? count - 1 - index : index;
   const movePhoto = (direction: -1 | 1) => {
     const next = galleryScans[activeIndex + direction];
     if (next) setSelected(next.id);
@@ -281,7 +278,6 @@ export default function App() {
   };
   const gallery = () => <>
     {count ? <div className="gallery-grid">{galleryScans.map((scan, index) => {
-      const imageIndex = captureIndex(index);
       const picked = gallerySelection?.has(scan.id);
       return <button type="button" className="scan-tile" key={scan.id} aria-pressed={picked}
         onPointerDown={event => beginPhotoHold(event, scan.id)} onPointerMove={movePhotoHold}
@@ -289,7 +285,7 @@ export default function App() {
         onContextMenu={event => { event.preventDefault(); if (!gallerySelection) selectPhoto(scan.id); }}
         onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') heldPhoto.current = undefined; }}
         onClick={() => openScan(scan.id)}>
-        <div className="scan-image"><BlobImage blob={scan.thumbnail ?? scan.blob} alt={`Scanned card ${imageIndex + 1}`} loading="lazy" draggable={false} /><span aria-hidden="true">{picked !== false && <Check size={12} />}</span></div>
+        <div className="scan-image"><BlobImage blob={scan.thumbnail ?? scan.blob} alt={`Scanned card ${index + 1}`} loading="lazy" draggable={false} /><span aria-hidden="true">{picked !== false && <Check size={12} />}</span></div>
         <span className="scan-name">{photoTimestamp(scan.capturedAt)}</span><span className="scan-meta">{scan.width && scan.height ? `${scan.width} × ${scan.height}` : 'JPEG'}</span>
       </button>;
     })}</div> : <div className="gallery-empty"><div className="empty-icon"><Images size={26} strokeWidth={1.5} /></div><strong>Your collection starts here</strong><p>Saved photos appear here.</p></div>}
@@ -539,7 +535,6 @@ export default function App() {
     {showSettings && <Dialog title="Settings" close={() => setShowSettings(false)}><div className="settings-content simple-settings">
       <p className="dialog-intro">This browser saves your settings automatically.</p>
       <Toggle label="Dark mode" hint="Use a black background with light text." checked={theme.dark} onChange={theme.setDark} />
-      <Toggle label="Newest first in gallery and ZIP" hint="Show your latest photos first in the Gallery and give them the first file numbers in the ZIP." checked={newestFirst} onChange={galleryNewestFirst => s.setSettings({ ...s.settings, galleryNewestFirst })} />
       <div className="auto-zoom">
         <Toggle label="Auto zoom" hint="Zoom out after a set number of photos. Pinch to zoom in first." checked={s.settings.autoZoom} onChange={autoZoom => s.setSettings({ ...s.settings, autoZoom })} />
         <details className="auto-zoom-settings">
@@ -647,7 +642,7 @@ export default function App() {
         <button className="button danger" disabled={editingDisabled} onClick={() => void safe(async () => { await s.clear(); setExportOpen(false); setClearPrompt(undefined); setShowBatch(false); closeGallery(); setShowMenu(false); })}><Trash2 size={15} /> Delete & start new</button>
       </div>
     </Dialog>}
-    {exportOpen && s.batch && <BatchExport batch={s.batch} scans={s.scans} newestFirst={newestFirst} saving={s.pending > 0} disabled={editingDisabled} rename={s.renameBatch} close={() => setExportOpen(false)} completed={result => { setExportOpen(false); setClearPrompt(result); }} />}
+    {exportOpen && s.batch && <BatchExport batch={s.batch} scans={s.scans} saving={s.pending > 0} disabled={editingDisabled} rename={s.renameBatch} close={() => setExportOpen(false)} completed={result => { setExportOpen(false); setClearPrompt(result); }} />}
     {active && <Dialog title={photoTimestamp(active.capturedAt)} close={() => setSelected(undefined)} wide>
       <PhotoViewer photoId={active.id} src={reviewedPhoto?.url} flipped={s.settings.flipInterface} onSwipe={movePhoto} />
       <div className="review-meta"><span>{active.width && active.height ? `${active.width} × ${active.height} · JPEG` : 'JPEG'}</span></div>

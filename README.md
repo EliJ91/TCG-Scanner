@@ -40,7 +40,7 @@ Toggle dark/light mode under **Menu → Settings → Dark mode**. Dark mode uses
 
 Tap **Flip Interface** beside the flashlight above the camera when your phone is mounted upside down. The controls turn 180°, and the live image rotates within the viewfinder to match the saved photo. The app remembers this setting on the device.
 
-Turn on **Newest first in gallery and ZIP** in Settings to see your latest scans at the top of the Gallery and export them first.
+The Gallery and ZIP keep photos in capture order, with the first scan first. Older saved gallery-order preferences are ignored.
 
 ### Image Adjustments
 
@@ -72,7 +72,7 @@ Deleting a stored scan reduces the count and pauses the scanner, including a pre
 
 ## Settings
 
-**Menu → Settings** starts with Dark mode, gallery order, Wait before each photo, and Sounds/Volume. Camera and photo tuning stay inside **Advanced settings**. Selected camera, resolution, zoom, flashlight, capture mode, and tuning are saved in browser preferences and restored on entry. Old manual focus preferences are cleared so autofocus can operate. A missing remembered camera falls back to the rear camera. **Reset settings** restores defaults and the device's theme preference while keeping photos and the batch. Pause capture before resetting. The old default of 220 ms migrates to 100 ms. Other previously saved delays round to the nearest slider stop.
+**Menu → Settings** starts with Dark mode, Wait before each photo, and Sounds/Volume. Camera and photo tuning stay inside **Advanced settings**. Selected camera, resolution, zoom, flashlight, capture mode, and tuning are saved in browser preferences and restored on entry. Old manual focus preferences are cleared so autofocus can operate. A missing remembered camera falls back to the rear camera. **Reset settings** restores defaults and the device's theme preference while keeping photos and the batch. Pause capture before resetting. The old default of 220 ms migrates to 100 ms. Other previously saved delays round to the nearest slider stop.
 
 | Control | Default | Notes |
 | --- | --- | --- |

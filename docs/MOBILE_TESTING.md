@@ -19,7 +19,7 @@ Record phone model, OS, browser version, camera resolution, lighting, stability 
 - [ ] Tap the visible batch name/pencil, save a new name before the first photo, rename during scanning, and reload. The scanner and ZIP dialog must show the same persisted name.
 - [ ] Toggle light/dark through Menu → Settings; reload to confirm persistence. Dark mode must use pure black and neutral gray surfaces. Check contrast and controls in both modes.
 - [ ] Turn on Flip Interface and hold the phone upside down. Capture a card in Auto and Manual and compare the preview, Gallery, and exported JPEG orientation. Use the scanner controls, scroll Settings, and try swiping and panning in the Gallery. Reload and turn the setting off again.
-- [ ] Settings should show Dark mode, Newest first in gallery and ZIP, Wait before each photo, Sounds, and Volume. The Card Slinger toggle should be absent. Open Advanced settings to find photo/camera controls. Confirm the descriptions are clear and Done is always reachable on a small screen.
+- [ ] Settings should show Dark mode, Wait before each photo, Sounds, and Volume. The Card Slinger and Newest first toggles should be absent. Gallery viewing and ZIP entries must follow capture order, even with an older saved newest-first preference. Open Advanced settings to find photo/camera controls. Confirm the descriptions are clear and Done is always reachable on a small screen.
 - [ ] At 320, 375, 390, and 430 px widths, verify the scanner is horizontally centered and its Start/Pause control fits on screen. No sidebar, bottom navigation, batch panel, or recent-card thumbnails should be visible until opened from Menu.
 
 ## Motion and framing

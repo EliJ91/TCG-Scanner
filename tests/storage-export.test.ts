@@ -85,24 +85,13 @@ describe('storage, recovery, filenames, ZIP', () => {
     expect(await zip.file(filename(data[0].capturedAt))!.async('string')).toBe('image-9');
     expect(progress.at(-1)).toBe(100);
   });
-  it('keeps timestamp names when exporting the newest photos first', async () => {
-    const scans = [scan('test', 4), scan('test', 1), scan('test', 9)];
-    const blob = await createZip(scans, () => {}, true);
-    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
-    expect(Object.keys(zip.files)).toEqual([filename(scans[2].capturedAt), filename(scans[0].capturedAt), filename(scans[1].capturedAt)]);
-    expect(await Promise.all(Object.values(zip.files).map(file => file.async('string'))))
-      .toEqual(['image-9', 'image-4', 'image-1']);
-  });
-  it('keeps every photo when timestamps collide and keeps names stable when order is reversed', async () => {
+  it('keeps every photo in capture order when timestamps collide', async () => {
     const photos = [scan('test', 0), scan('test', 1), scan('test', 2)];
     photos[1].capturedAt = photos[0].capturedAt;
     const forward = await createZip(photos, () => {});
-    const reversed = await createZip(photos, () => {}, true);
     const forwardZip = await JSZip.loadAsync(await forward.arrayBuffer());
-    const reverseZip = await JSZip.loadAsync(await reversed.arrayBuffer());
     const names = Object.keys(forwardZip.files);
     expect(names).toEqual(photos.map((_, index) => filename(photos[0].capturedAt + index)));
-    expect(Object.keys(reverseZip.files)).toEqual([...names].reverse());
     expect(await Promise.all(Object.values(forwardZip.files).map(file => file.async('string')))).toEqual(['image-0', 'image-1', 'image-2']);
   });
   it('creates increasing batch archive numbers and resets image numbering', async () => {
