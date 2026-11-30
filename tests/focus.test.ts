@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FocusDetector } from '../src/core/focus';
 import { previewWidth } from '../src/core/card-presence';
-import { emptyFrame, printedCard, softenedFrame } from './card-frame';
+import { emptyFrame, flickeringFrame, printedCard, softenedFrame } from './card-frame';
 
 describe('autofocus settling', () => {
   it('requires fresh, consistently sharp frames instead of counting a timer check as a frame', () => {
@@ -45,5 +45,35 @@ describe('autofocus settling', () => {
     const next = printedCard(2);
     expect(focus.update(next, previewWidth, true)).toBe(false);
     expect(focus.update(next, previewWidth, true)).toBe(true);
+  });
+
+  it.each([false,true])('keeps a clear card focused through changing illumination bands (clipped highlights %s)', bright => {
+    const focus = new FocusDetector(), card = printedCard();
+    const lighting = (phase: number) => flickeringFrame(card,phase,bright);
+    focus.update(lighting(0), previewWidth, true);
+    expect(focus.update(lighting(0), previewWidth, true)).toBe(true);
+    for (let phase = 0.5; phase < 8; phase += 0.5) expect(focus.update(lighting(phase), previewWidth, true)).toBe(true);
+  });
+
+  it('ignores small focus-distance telemetry jitter while the card remains sharp', () => {
+    const focus = new FocusDetector(), card = printedCard();
+    focus.update(card, previewWidth, true, 1);
+    for (const distance of [1.0002,0.9998,1.0001,0.9999,1]) expect(focus.update(card, previewWidth, true, distance)).toBe(true);
+  });
+
+  it('does not let one noisy sharpness spike permanently block a clear card', () => {
+    const focus = new FocusDetector(), card = printedCard();
+    const spike = card.map((value, index) => Math.min(255, value + (index % 3 === 0 ? 8 : -8)));
+    expect(focus.update(spike, previewWidth, true)).toBe(false);
+    focus.update(card, previewWidth, true);
+    focus.update(card, previewWidth, true);
+    expect(focus.update(card, previewWidth, true)).toBe(true);
+  });
+
+  it('continues blocking a real blur drop instead of capturing after a timeout', () => {
+    const focus = new FocusDetector(), card = printedCard(), blurred = softenedFrame(card);
+    focus.update(card, previewWidth, true);
+    expect(focus.update(card, previewWidth, true)).toBe(true);
+    for (let frame = 0; frame < 60; frame++) expect(focus.update(blurred, previewWidth, true)).toBe(false);
   });
 });

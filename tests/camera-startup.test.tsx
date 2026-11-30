@@ -8,7 +8,7 @@ import * as exportTools from '../src/core/export';
 import { cacheBatchName, cachedBatchName } from '../src/core/preferences';
 import { defaults, photoTimestamp, type Settings } from '../src/core/types';
 import { CardPresenceDetector, previewHeight, previewWidth } from '../src/core/card-presence';
-import { emptyFrame, noisySurface, obstructedFrame, printedCard, shadowedSurface, softenedFrame } from './card-frame';
+import { emptyFrame, flickeringFrame, noisySurface, obstructedFrame, printedCard, shadowedSurface, softenedFrame } from './card-frame';
 
 const mocks = vi.hoisted(() => ({
   load: vi.fn(), settings: vi.fn(), saveBatch: vi.fn(), create: vi.fn(), rename: vi.fn(),
@@ -550,6 +550,21 @@ describe('manual capture, continuous errors, and batch naming', () => {
     await tick(33, card);
     await tick(33, card);
     await tick(10);
+    expect(mocks.capture).toHaveBeenCalledOnce();
+    expect(mocks.success).toHaveBeenCalledOnce();
+  });
+  it.each([false,true])('finishes the photo countdown through light flicker and lens telemetry jitter (flipped %s)', async flipped => {
+    const card = printedCard();
+    mocks.focusDistance = 1;
+    const { tick } = await startAutoPreview(200, flickeringFrame(card,0), flipped, { videoFrames: true });
+    await tick();
+    mocks.focusDistance = 1.0002;
+    await tick(33, flickeringFrame(card,0.5));
+    expect(container.querySelector('.auto-countdown:not([hidden])')).not.toBeNull();
+    for (let frame = 1; frame <= 5; frame++) {
+      mocks.focusDistance = 1 + (frame % 2 ? 0.0001 : -0.0002);
+      await tick(40, flickeringFrame(card,frame));
+    }
     expect(mocks.capture).toHaveBeenCalledOnce();
     expect(mocks.success).toHaveBeenCalledOnce();
   });

@@ -59,3 +59,12 @@ export function softenedFrame(frame: Uint8Array) {
   }
   return result;
 }
+
+/** Row-wise gain changes model light flicker/banding without moving the card. */
+export function flickeringFrame(frame: Uint8Array, phase: number, bright = false) {
+  return frame.map((value, index) => {
+    const row = Math.floor(index / previewWidth);
+    const gain = (bright ? 1.2 : 0.55) + 0.3 * Math.sin(row * 0.07 + phase);
+    return Math.max(0, Math.min(255, value * gain + 20));
+  });
+}

@@ -70,7 +70,7 @@ Record phone model, OS, browser version, camera resolution, lighting, stability 
 - [ ] Resize a batch with saved photos. A size below the saved count must be rejected. Increase a completed batch and resume scanning into the same batch.
 - [ ] Clear a test batch through the explicit confirmation. The new batch starts at image 0001 and reuses the previous custom name after reload. Clear the name to restore automatic batch numbering.
 
-- [ ] On a camera with manual focus support, adjust the side slider and lock focus. Reload and check that the setting is restored. Unlock and verify autofocus resumes.
+- [ ] Under LED/fluorescent light and while toggling the flashlight, confirm a visibly clear, stationary card progresses past Focusing and completes the green countdown. Repeat with Flip Interface. Deliberately blur the card after a clear frame or move the camera's focus, then verify the shutter waits for sharpness to recover. Focus remains automatic; no manual focus slider or lock is required.
 - [ ] Pause and use Reset settings. Restore defaults, keep the batch name and every saved photo, and verify the reset survives reload.
 
 ## Performance and offline
