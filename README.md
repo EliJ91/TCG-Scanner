@@ -40,7 +40,7 @@ Toggle dark/light mode under **Menu → Settings → Dark mode**. Dark mode uses
 
 Tap **Flip Interface** beside the flashlight above the camera when your phone is mounted upside down. The controls turn 180°, and the live image rotates within the viewfinder to match the saved photo. The app remembers this setting on the device.
 
-The Gallery and ZIP keep photos in capture order, with the first scan first. Older saved gallery-order preferences are ignored.
+The Gallery shows the newest scan first, followed by earlier scans. The photo viewer follows the same order. ZIP downloads keep the original capture order, with the first scan first. There is no order toggle, and older saved gallery-order preferences are ignored.
 
 ### Image Adjustments
 

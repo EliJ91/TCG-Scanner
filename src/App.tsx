@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { ArrowDownToLine, ArrowDownUp, ArrowLeft, ArrowRight, Camera, Check, CheckCheck, ChevronRight, CircleHelp, Coffee, Focus, Images, Layers3, LoaderCircle, Menu, MessageSquare, Minus, Pause, Pencil, Play, Plus, RotateCw, ScanLine, Settings2, ShieldCheck, Square, Trash2, TriangleAlert, Volume2, X, Zap } from 'lucide-react';
 import { FeedbackForm } from './FeedbackForm';
 import { useScanner, type ScannerAlert } from './useScanner';
@@ -160,7 +160,7 @@ export default function App() {
   const sizeDisabled = !s.loaded || s.session === 'starting' || s.pending > 0 || working;
   const batchReserved = s.batchAtLimit;
   const progress = Math.min(100, count / quantity * 100);
-  const galleryScans = s.scans;
+  const galleryScans = useMemo(() => [...s.scans].reverse(), [s.scans]);
   const selectedCount = gallerySelection?.size ?? 0;
   const activeIndex = selected ? galleryScans.findIndex(scan => scan.id === selected) : -1;
   const requestedPhoto = galleryScans[activeIndex];
@@ -275,7 +275,7 @@ export default function App() {
         onContextMenu={event => { event.preventDefault(); if (!gallerySelection) selectPhoto(scan.id); }}
         onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') heldPhoto.current = undefined; }}
         onClick={() => openScan(scan.id)}>
-        <div className="scan-image"><BlobImage blob={scan.thumbnail ?? scan.blob} alt={`Scanned card ${index + 1}`} loading="lazy" draggable={false} /><span aria-hidden="true">{picked !== false && <Check size={12} />}</span></div>
+        <div className="scan-image"><BlobImage blob={scan.thumbnail ?? scan.blob} alt={`Scanned card ${count - index}`} loading="lazy" draggable={false} /><span aria-hidden="true">{picked !== false && <Check size={12} />}</span></div>
         <span className="scan-name">{photoTimestamp(scan.capturedAt)}</span><span className="scan-meta">{scan.width && scan.height ? `${scan.width} × ${scan.height}` : 'JPEG'}</span>
       </button>;
     })}</div> : <div className="gallery-empty"><div className="empty-icon"><Images size={26} strokeWidth={1.5} /></div><strong>Your collection starts here</strong><p>Saved photos appear here.</p></div>}

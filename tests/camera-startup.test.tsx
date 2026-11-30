@@ -815,7 +815,7 @@ describe('manual capture, continuous errors, and batch naming', () => {
     expect(mocks.capture).toHaveBeenCalledTimes(3);
     expect(container.querySelector('.scan-count')?.textContent).toBe(menu ? '1 / 50' : '2 / 50');
   });
-  it('saves each manual photo and opens those photos from the scan count', async () => {
+  it('shows newest photos first in the gallery and viewer while exporting in capture order', async () => {
     localStorage.setItem('cardslinger-settings', JSON.stringify({ ...defaults, galleryNewestFirst: true }));
     let urlNumber = 0;
     vi.stubGlobal('URL', class extends URL {
@@ -838,7 +838,7 @@ describe('manual capture, continuous errors, and batch naming', () => {
     const gallery = container.querySelector('dialog[open]');
     expect(gallery?.querySelector('h2')?.textContent).toBe('Gallery');
     expect(gallery?.querySelectorAll('img')).toHaveLength(5);
-    expect(gallery?.querySelector('.scan-name')?.textContent).toBe(names[0]);
+    expect([...gallery!.querySelectorAll('.scan-name')].map(element => element.textContent)).toEqual([...names].reverse());
     await act(async () => gallery?.querySelector<HTMLButtonElement>('[aria-label="Close dialog"]')?.click());
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Open menu"]')!.click());
     await click('Settings');
@@ -846,13 +846,13 @@ describe('manual capture, continuous errors, and batch naming', () => {
     expect(JSON.parse(localStorage.getItem('cardslinger-settings')!)).not.toHaveProperty('galleryNewestFirst');
     await click('Done');
     await click('5 / 50');
-    expect(container.querySelector('.scan-name')?.textContent).toBe(names[0]);
+    expect(container.querySelector('.scan-name')?.textContent).toBe(names[4]);
     await act(async () => container.querySelector<HTMLButtonElement>('.scan-tile')!.click());
     expect(container.querySelector('dialog[open] img[alt="Full-resolution scanned card"]')).not.toBeNull();
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Next card"]')!.click());
     const viewer = () => container.querySelector<HTMLDivElement>('.review-image')!;
     const title = () => viewer().closest('dialog')?.querySelector('h2')?.textContent;
-    expect(title()).toBe(names[1]);
+    expect(title()).toBe(names[3]);
 
     const touch = (type: string, id: number, x: number, y: number) => {
       const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
@@ -871,7 +871,7 @@ describe('manual capture, continuous errors, and batch naming', () => {
     let finishDecode!: () => void;
     decode.mockImplementationOnce(() => new Promise(resolve => { finishDecode = resolve; }));
     await swipe(220, 120);
-    expect(title()).toBe(names[1]);
+    expect(title()).toBe(names[3]);
     expect(image.src).toBe(currentUrl);
     expect(dialog?.open).toBe(true);
     await act(async () => finishDecode());
@@ -881,7 +881,7 @@ describe('manual capture, continuous errors, and batch naming', () => {
     expect(viewer().querySelector('img')).toBe(image);
     expect(image.src).not.toBe(currentUrl);
     await swipe(120, 220);
-    expect(title()).toBe(names[1]);
+    expect(title()).toBe(names[3]);
 
     vi.spyOn(viewer(), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 300));
     Object.defineProperties(image, { offsetWidth: { value: 240 }, offsetHeight: { value: 260 } });
@@ -895,7 +895,7 @@ describe('manual capture, continuous errors, and batch naming', () => {
     const zoomed = image.style.transform;
     expect(zoomed).toContain('scale(2)');
     await swipe(220, 120);
-    expect(title()).toBe(names[1]);
+    expect(title()).toBe(names[3]);
     expect(image.style.transform).toContain('scale(2)');
     expect(image.style.transform).not.toBe(zoomed);
 
@@ -907,7 +907,7 @@ describe('manual capture, continuous errors, and batch naming', () => {
       touch('pointerup', 2, 175, 150);
     });
     expect(image.style.transform).toBe('translate(0px, 0px) scale(1)');
-    expect(title()).toBe(names[1]);
+    expect(title()).toBe(names[3]);
     await swipe(220, 120);
     expect(title()).toBe(names[2]);
 
@@ -917,10 +917,15 @@ describe('manual capture, continuous errors, and batch naming', () => {
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Flip Interface"]')!.click());
     await click('5 / 50');
     await act(async () => container.querySelector<HTMLButtonElement>('.scan-tile')!.click());
-    expect(title()).toBe(names[0]);
+    expect(title()).toBe(names[4]);
     await swipe(120, 220);
-    expect(title()).toBe(names[1]);
+    expect(title()).toBe(names[3]);
     expect(viewer().querySelector('img')?.style.transform).toBe('translate(0px, 0px) scale(1)');
+    await act(async () => container.querySelector<HTMLButtonElement>('dialog:has(.review-image) [aria-label="Close dialog"]')!.click());
+    const build = vi.spyOn(exportTools, 'createZip').mockResolvedValueOnce(new Blob(['ZIP'], { type: 'application/zip' }));
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Export ZIP, 5 saved photos"]')!.click());
+    expect(build).toHaveBeenCalledOnce();
+    expect(build.mock.calls[0][0].map(scan => scan.id)).toEqual(mocks.accept.mock.calls.map(([scan]) => scan.id));
   });
   it('selects photos with a hold and can retry a failed bulk delete', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
