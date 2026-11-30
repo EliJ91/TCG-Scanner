@@ -131,8 +131,8 @@ afterEach(async () => { await act(async () => root.unmount()); container.remove(
 describe('batch ZIP downloads', () => {
   const zip = new Blob(['batch ZIP'], { type: 'application/zip' });
 
-  async function openExport(count = 1) {
-    const batch = { id: 'exported', number: 7, name: 'Batch#007', target: count + 1, createdAt: 1, status: 'paused', nextOrdinal: count };
+  async function openExport(count = 1, name = 'Batch#007') {
+    const batch = { id: 'exported', number: 7, name, target: count + 1, createdAt: 1, status: 'paused', nextOrdinal: count };
     const scans = Array.from({ length: count }, (_, ordinal) => ({ id: `photo-${ordinal}`, batchId: batch.id, ordinal, blob: new Blob(['x'.repeat(ordinal + 1)]), width: 900, height: 1257 }));
     mocks.load.mockResolvedValueOnce({ ...loaded, batch, scans });
     await renderApp();
@@ -140,25 +140,26 @@ describe('batch ZIP downloads', () => {
     await act(async () => container.querySelector<HTMLButtonElement>(`[aria-label="Export ZIP, ${count} saved photos"]`)!.click());
   }
 
-  it('downloads the prepared batch as one named ZIP and can keep the batch', async () => {
+  it.each(['Batch#007','Trade night'])('downloads the prepared ZIP using the existing batch name with no export rename control (%s)', async name => {
     let finishZip!: (blob: Blob) => void;
     const build = vi.spyOn(exportTools, 'createZip').mockImplementationOnce(() => new Promise(resolve => { finishZip = resolve; }));
     const download = vi.spyOn(exportTools, 'downloadArchive').mockImplementation(() => {});
     localStorage.setItem('cardslinger-settings', JSON.stringify({ ...defaults, galleryNewestFirst: true }));
-    await openExport(12);
+    await openExport(12,name);
     expect(build.mock.calls[0][0]).toHaveLength(12);
     expect(build.mock.calls[0]).toHaveLength(2);
     expect(JSON.parse(localStorage.getItem('cardslinger-settings')!)).not.toHaveProperty('galleryNewestFirst');
     expect(button('Download ZIP').disabled).toBe(true);
-    await input('#export-batch-name', 'Trade night');
+    expect(container.querySelector('dialog[open] input')).toBeNull();
+    expect(container.querySelector('.archive-preview')?.textContent).toBe(`${name}.zip`);
     await act(async () => finishZip(zip));
     await act(async () => {
       button('Download ZIP').click();
       expect(download).toHaveBeenCalledOnce();
     });
-    expect(download.mock.calls[0][0]).toMatchObject({ name: 'Trade night.zip', type: 'application/zip', size: zip.size });
+    expect(download.mock.calls[0][0]).toMatchObject({ name: `${name}.zip`, type: 'application/zip', size: zip.size });
     expect(build).toHaveBeenCalledOnce();
-    expect(mocks.rename).toHaveBeenCalledWith('exported', 'Trade night');
+    expect(mocks.rename).not.toHaveBeenCalled();
     expect(container.textContent).toContain('Check that your ZIP finished downloading');
     expect(mocks.clear).not.toHaveBeenCalled();
     await click('Keep batch');
@@ -204,7 +205,7 @@ describe('batch ZIP downloads', () => {
     expect(mocks.rename).not.toHaveBeenCalled();
     await click('Download ZIP');
     expect(download.mock.calls[1][0]).toMatchObject({ name: 'Batch#007.zip', type: 'application/zip', size: zip.size });
-    expect(mocks.rename).toHaveBeenCalledWith('exported', 'Batch#007');
+    expect(mocks.rename).not.toHaveBeenCalled();
     expect(container.textContent).toContain('Check that your ZIP finished downloading');
     expect(mocks.clear).not.toHaveBeenCalled();
     await click('Delete & start new');

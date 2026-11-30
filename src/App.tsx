@@ -7,7 +7,7 @@ import { useImageAdjustmentFilter } from './ImageAdjustmentFilter';
 import { useTheme } from './useTheme';
 import { BlobImage, PhotoViewer, useReviewPhoto } from './PhotoViewer';
 import { createZip, downloadArchive, rotateScan } from './core/export';
-import { archiveFilename, autoZoomOutLevels, defaultBatchName, filename, maxBatchTarget, message, motionSensitivityRange, photoTimestamp, photoWaitTimes, validBatchTarget, type Batch, type Scan } from './core/types';
+import { archiveFilename, autoZoomOutLevels, filename, maxBatchTarget, message, motionSensitivityRange, photoTimestamp, photoWaitTimes, validBatchTarget, type Batch, type Scan } from './core/types';
 
 const photoQualities = [
   { value: 0.8, label: 'Lowest' },
@@ -53,24 +53,20 @@ function OriginalPhoto({ id, load }: { id: string; load(id: string): Promise<Blo
   return blob ? <BlobImage blob={blob} alt="Retained original photo" /> : <div className="original-placeholder" aria-label="Original photo saved"><Camera size={20} /></div>;
 }
 
-type DownloadResult = { nameError?: string };
-
-function BatchExport({ batch, scans, saving, disabled, rename, close, completed }: {
+function BatchExport({ batch, scans, saving, disabled, close, completed }: {
   batch: Batch;
   scans: Scan[];
   saving: boolean;
   disabled: boolean;
-  rename(name: string): Promise<void>;
   close(): void;
-  completed(result: DownloadResult): void;
+  completed(): void;
 }) {
-  const [name, setName] = useState(batch.name);
   const [build, setBuild] = useState<{ progress: number } | { blob: Blob; scans: Scan[] } | { error: string }>({ progress: 0 });
   const [downloading, setDownloading] = useState(false);
   const [actionError, setActionError] = useState('');
-  const [result, setResult] = useState<DownloadResult>();
+  const [downloaded, setDownloaded] = useState(false);
 
-  useEffect(() => { if (result) completed(result); }, [result, completed]);
+  useEffect(() => { if (downloaded) completed(); }, [downloaded, completed]);
 
   useEffect(() => {
     if (saving) return;
@@ -86,21 +82,18 @@ function BatchExport({ batch, scans, saving, disabled, rename, close, completed 
     return () => { current = false; };
   }, [scans, saving]);
 
-  const archiveName = archiveFilename(name, batch.number);
+  const archiveName = archiveFilename(batch.name, batch.number);
   const file = 'blob' in build && build.scans === scans
     ? new File([build.blob], archiveName, { type: 'application/zip' }) : undefined;
   const ready = !!file && !disabled && !downloading;
 
-  const download = async () => {
+  const download = () => {
     if (!file || !ready) return;
     setDownloading(true);
     setActionError('');
     try {
       downloadArchive(file);
-      let nameError: string | undefined;
-      try { await rename(name); }
-      catch { nameError = 'Could not remember the batch name.'; }
-      setResult({ nameError });
+      setDownloaded(true);
     } catch (error) {
       setActionError(`Could not download the ZIP. ${message(error)}`);
     } finally { setDownloading(false); }
@@ -108,9 +101,6 @@ function BatchExport({ batch, scans, saving, disabled, rename, close, completed 
 
   return <Dialog title="Export batch" close={close}>
     <div className="confirm-content">
-      <label className="select-setting batch-name-field" htmlFor="export-batch-name">Batch name
-        <input id="export-batch-name" type="text" maxLength={100} value={name} disabled={downloading} placeholder={defaultBatchName(batch.number)} onChange={event => setName(event.target.value)} />
-      </label>
       <p className="archive-preview">{archiveName}</p>
       {saving ? <p className="setting-hint" role="status">Waiting for photos to finish saving…</p> : <>
         <p className="setting-hint">{scans.length} saved photos in this ZIP.</p>
@@ -123,7 +113,7 @@ function BatchExport({ batch, scans, saving, disabled, rename, close, completed 
       {actionError && <p className="name-error" role="alert">{actionError}</p>}
     </div>
     <div className="dialog-footer">
-      <button type="button" className="button dark" disabled={!ready} onClick={() => void download()}><ArrowDownToLine size={16} />Download ZIP</button>
+      <button type="button" className="button dark" disabled={!ready} onClick={download}><ArrowDownToLine size={16} />Download ZIP</button>
     </div>
   </Dialog>;
 }
@@ -145,7 +135,7 @@ export default function App() {
   const [showImageAdjustments, setShowImageAdjustments] = useState(false);
   const [zoomIntervalDraft, setZoomIntervalDraft] = useState<string>();
   const [showHelp, setShowHelp] = useState(false); const [selected, setSelected] = useState<string>();
-  const [clearPrompt, setClearPrompt] = useState<'manual' | DownloadResult>();
+  const [clearPrompt, setClearPrompt] = useState<'manual' | 'download'>();
   const [deleteIds, setDeleteIds] = useState<string[]>();
   const [deleteError, setDeleteError] = useState('');
   const [working, setWorking] = useState(false);
@@ -635,14 +625,14 @@ export default function App() {
         <p>{clearPrompt === 'manual' ? 'Download your ZIP first if you want to keep these photos.' : 'Check that your ZIP finished downloading before clearing the batch.'}</p>
         {s.pending > 0 && <p>Wait for your photos to finish saving before starting a new batch.</p>}
         <p>Starting fresh deletes this batch’s {count} saved images and {s.attempts.length} retained captures from this device.</p>
-        {clearPrompt === 'manual' ? exportButton() : clearPrompt.nameError && <p className="name-error" role="alert">{clearPrompt.nameError}</p>}
+        {clearPrompt === 'manual' && exportButton()}
       </div>
       <div className="dialog-footer">
         <button className="button outline" onClick={() => setClearPrompt(undefined)}>Keep batch</button>
         <button className="button danger" disabled={editingDisabled} onClick={() => void safe(async () => { await s.clear(); setExportOpen(false); setClearPrompt(undefined); setShowBatch(false); closeGallery(); setShowMenu(false); })}><Trash2 size={15} /> Delete & start new</button>
       </div>
     </Dialog>}
-    {exportOpen && s.batch && <BatchExport batch={s.batch} scans={s.scans} saving={s.pending > 0} disabled={editingDisabled} rename={s.renameBatch} close={() => setExportOpen(false)} completed={result => { setExportOpen(false); setClearPrompt(result); }} />}
+    {exportOpen && s.batch && <BatchExport batch={s.batch} scans={s.scans} saving={s.pending > 0} disabled={editingDisabled} close={() => setExportOpen(false)} completed={() => { setExportOpen(false); setClearPrompt('download'); }} />}
     {active && <Dialog title={photoTimestamp(active.capturedAt)} close={() => setSelected(undefined)} wide>
       <PhotoViewer photoId={active.id} src={reviewedPhoto?.url} flipped={s.settings.flipInterface} onSwipe={movePhoto} />
       <div className="review-meta"><span>{active.width && active.height ? `${active.width} × ${active.height} · JPEG` : 'JPEG'}</span></div>

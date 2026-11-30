@@ -57,7 +57,7 @@ Record phone model, OS, browser version, camera resolution, lighting, stability 
 
 - [ ] Download a partial batch, then a completed batch. Unzip and check exact file count, valid JPEG decoding, camera frame dimensions, sequential filenames without gaps, and physical order.
 - [ ] Confirm rotated/deleted images are reflected in the next ZIP. Download never clears saved data.
-- [ ] In Export ZIP, confirm default `Batch#XXX`, edit the batch name, and check the archive name and persisted name on the next export. Names inside run from `0001.jpg` onward.
+- [ ] In Export ZIP, confirm the current batch's filename is displayed without a name-editing field. Download must use that name without renaming the batch. Rename through the batch-name button above the camera, then export again and confirm the new name is used. Photo filenames retain their capture timestamps.
 - [ ] After Download ZIP, check that Start a fresh batch? appears. Keep batch should preserve every photo. Delete & start new should clear the batch only after confirmation.
 - [ ] Reload after saved scans; verify recovery and no automatic stationary recapture.
 - [ ] Upgrade an earlier batch with queued originals and check that the original JPEGs are recovered without duplicates.
