@@ -671,7 +671,7 @@ describe('manual capture, continuous errors, and batch naming', () => {
     await act(async () => finishSaving());
     expect(mocks.accept.mock.calls.map(([scan]) => scan.ordinal)).toEqual([0, 1, 2]);
   });
-  it('alerts at queue capacity and accepts more photos as space opens', async () => {
+  it('continues manual capture beyond eight queued photos and shows taken separately from saved', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     let saveFirst!: () => void, saveSecond!: () => void;
     mocks.accept
@@ -682,28 +682,48 @@ describe('manual capture, continuous errors, and batch naming', () => {
     await click('Take photo');
     expect(mocks.success).toHaveBeenCalledOnce();
     expect(container.querySelector('.scanner-alert')).toBeNull();
-    for (let i = 0; i < 7; i++) await click('Take photo');
-    expect(mocks.capture).toHaveBeenCalledTimes(8);
-    expect(mocks.queueFull).toHaveBeenCalledOnce();
-    expect(container.querySelector('.scanner-alert strong')?.textContent).toBe('Scan Queue Full');
+    for (let i = 0; i < 23; i++) await click('Take photo');
+    expect(mocks.capture).toHaveBeenCalledTimes(24);
+    expect(mocks.queueFull).not.toHaveBeenCalled();
+    expect(container.querySelector('.scanner-alert')).toBeNull();
     expect(mocks.complete).not.toHaveBeenCalled();
-    expect(container.querySelector('.session-state')?.textContent).toBe('Queue full · wait for photos to save');
+    expect(container.querySelector('.taken-count')?.getAttribute('aria-label')).toBe('24 photos taken');
+    expect(container.querySelector('.scan-count')?.textContent).toBe('0 / 50');
     expect(container.querySelector('.scan-count-spinner')).not.toBeNull();
-    expect(container.querySelector('.scan-count')?.getAttribute('aria-label')).toContain('8 processing');
-    expect(button('Take photo').disabled).toBe(true);
+    expect(container.querySelector('.scan-count')?.getAttribute('aria-label')).toContain('24 processing');
+    expect(button('Take photo').disabled).toBe(false);
+    expect(container.querySelector('.taken-count')!.compareDocumentPosition(container.querySelector('.scan-count')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     await act(async () => vi.advanceTimersByTimeAsync(2000));
     await act(async () => saveFirst());
     expect(button('Take photo').disabled).toBe(false);
     await click('Take photo');
-    expect(mocks.queueFull).toHaveBeenCalledTimes(2);
-    await act(async () => vi.advanceTimersByTimeAsync(2999));
-    expect(container.querySelector('.scanner-alert strong')?.textContent).toBe('Scan Queue Full');
-    await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(container.querySelector('.scanner-alert')).toBeNull();
+    expect(container.querySelector('.taken-count')?.getAttribute('aria-label')).toBe('25 photos taken');
+    expect(container.querySelector('.scan-count')?.textContent).toBe('1 / 50');
     await act(async () => saveSecond());
-    expect(container.querySelector('.scan-count')?.textContent).toBe('9 / 50');
+    expect(container.querySelector('.scan-count')?.textContent).toBe('25 / 50');
+    expect(container.querySelector('.taken-count')?.getAttribute('aria-label')).toBe('25 photos taken');
     expect(container.querySelector('.scan-count-spinner')).toBeNull();
+  });
+  it('keeps Auto capturing while a long save queue accumulates',async()=>{
+    let finishSaving!:()=>void;
+    mocks.accept.mockImplementationOnce(()=>new Promise<void>(resolve=>{finishSaving=resolve;}));
+    const bounds={left:10,top:12,right:150,bottom:108};
+    const card=(index:number)=>printedCard(index,248,241,bounds);
+    const {tick}=await startAutoPreview(10,card(0));
+    await tick(); await tick(33,card(0)); await tick(10);
+    for(let index=1;index<20;index++){
+      await tick(33,card(index)); await tick(33,card(index)); await tick(10);
+    }
+    expect(mocks.capture).toHaveBeenCalledTimes(20);
+    expect(mocks.success).toHaveBeenCalledTimes(20);
+    expect(container.querySelector('.taken-count')?.getAttribute('aria-label')).toBe('20 photos taken');
+    expect(container.querySelector('.scan-count')?.textContent).toBe('0 / 50');
+    expect(container.querySelector('.scan-count')?.getAttribute('aria-label')).toContain('20 processing');
+    expect(container.textContent).not.toContain('Queue full');
+    await click('Pause scanning'); await act(async()=>finishSaving());
+    expect(container.querySelector('.scan-count')?.textContent).toBe('20 / 50');
+    expect(container.querySelector('.taken-count')?.getAttribute('aria-label')).toBe('20 photos taken');
   });
   it('sounds batch completion when the final Auto frame is copied with earlier photos still saving', async () => {
     let finishSaving!: () => void, finishEncoding!: () => void;
@@ -736,6 +756,7 @@ describe('manual capture, continuous errors, and batch naming', () => {
     expect(mocks.success).toHaveBeenCalledTimes(2);
     expect(mocks.accept).toHaveBeenCalledTimes(2);
     expect(container.querySelector('.scan-count')?.textContent).toBe('1 / 3');
+    expect(container.querySelector('.taken-count')?.getAttribute('aria-label')).toBe('3 photos taken');
     expect(container.querySelector('.session-state')?.textContent).toBe('Batch captured · saving photos');
     expect(container.querySelector('.scan-count-spinner')).not.toBeNull();
     await tick(33, fourth);
@@ -746,6 +767,7 @@ describe('manual capture, continuous errors, and batch naming', () => {
     expect(container.querySelector('.scan-count')?.textContent).toBe('2 / 3');
     await act(async () => finishEncoding());
     expect(container.querySelector('.scan-count')?.textContent).toBe('3 / 3');
+    expect(container.querySelector('.taken-count')?.getAttribute('aria-label')).toBe('3 photos taken');
     expect(container.querySelector('.scan-count-spinner')).toBeNull();
     expect(container.querySelector('.session-state')?.textContent).toBe('Batch complete');
     expect(mocks.complete).toHaveBeenCalledOnce();
@@ -764,8 +786,10 @@ describe('manual capture, continuous errors, and batch naming', () => {
     expect(container.querySelector('.scanner-alert strong')?.textContent).toBe('Scanner Error');
     expect(container.querySelector('.scanner-alert p')?.textContent).toContain('JPEG encoding failed');
     expect(button('Take photo').disabled).toBe(false);
+    expect(container.querySelector('.taken-count')?.getAttribute('aria-label')).toBe('1 photo taken');
     await click('Take photo');
     expect(mocks.complete).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('.taken-count')?.getAttribute('aria-label')).toBe('2 photos taken');
     expect(container.querySelector('.scan-count')?.textContent).toBe('1 / 1');
   });
   it('does not replay the batch sound when a retained photo saves on retry', async () => {
@@ -810,10 +834,12 @@ describe('manual capture, continuous errors, and batch naming', () => {
     expect(mocks.deleteScans).toHaveBeenCalledOnce();
     expect(mocks.deleteScans.mock.calls[0][0]).toHaveLength(menu ? 2 : 1);
     expect(container.querySelector('.scan-count')?.textContent).toBe(menu ? '0 / 50' : '1 / 50');
+    expect(container.querySelector('.taken-count')?.getAttribute('aria-label')).toBe('2 photos taken');
     await act(async () => container.querySelector<HTMLButtonElement>('dialog[open] [aria-label="Close dialog"]')!.click());
     await click('Take photo');
     expect(mocks.capture).toHaveBeenCalledTimes(3);
     expect(container.querySelector('.scan-count')?.textContent).toBe(menu ? '1 / 50' : '2 / 50');
+    expect(container.querySelector('.taken-count')?.getAttribute('aria-label')).toBe('3 photos taken');
   });
   it('shows newest photos first in the gallery and viewer while exporting in capture order', async () => {
     localStorage.setItem('cardslinger-settings', JSON.stringify({ ...defaults, galleryNewestFirst: true }));

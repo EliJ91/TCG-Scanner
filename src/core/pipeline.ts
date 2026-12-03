@@ -8,17 +8,19 @@ interface Events {
   storageIssue(reason: string): void;
 }
 
-const saveQueueLimit = 8;
-
-/** Captures JPEGs into a bounded queue. IndexedDB writes run in capture order. */
+/** Capture and encoding can queue independently of ordered IndexedDB writes. */
 export class CapturePipeline {
   private controller: BatchController<Scan>;
   private unsaved = new Map<string, Scan>();
   private saveError = '';
   private disposed = false;
+  private shotsTaken: number;
 
   constructor(private batch: Batch, count: number, private events: Events) {
-    this.controller = new BatchController<Scan>(batch.target, count, batch.nextOrdinal, saveQueueLimit,
+    this.shotsTaken = Math.max(count, Number.isSafeInteger(batch.takenCount) && batch.takenCount! >= 0 ? batch.takenCount! : batch.nextOrdinal);
+    // Only the batch target limits reservations; a slow encoder/write must not
+    // impose a separate queue-length stop on subsequent shutters.
+    this.controller = new BatchController<Scan>(batch.target, count, batch.nextOrdinal, Infinity,
       async scan => {
         if (this.unsaved.size && !this.unsaved.has(scan.id)) throw new Error(this.saveError);
         await storage.accept(scan);
@@ -42,12 +44,12 @@ export class CapturePipeline {
 
   get count() { return this.controller.count; }
   get capturedCount() { return this.controller.capturedCount; }
+  get takenCount() { return this.shotsTaken; }
   get pending() { return this.controller.pending; }
   get nextOrdinal() { return this.controller.nextOrdinal; }
   get complete() { return this.controller.complete; }
   get atBatchLimit() { return this.controller.atBatchLimit; }
   get running() { return this.controller.running; }
-  get queueFull() { return this.pending >= saveQueueLimit; }
   get hasCapacity() { return !this.unsaved.size && this.controller.hasCapacity; }
   get retained(): AttemptInfo[] {
     return [...this.unsaved.values()].map(({ id, batchId, ordinal, capturedAt }) => ({ id, batchId, ordinal, capturedAt, reason: this.saveError }));
@@ -59,13 +61,21 @@ export class CapturePipeline {
   removeStored(count: number) { this.controller.removeStored(count); }
   dispose() { this.disposed = true; }
 
-  async capture(snapshot: () => Promise<Snapshot>) {
+  async capture(snapshot: (frameTaken: () => void) => Promise<Snapshot>) {
     if (!this.hasCapacity) return;
     const ticket = this.controller.reserve();
     if (!ticket) return;
     const capturedAt = Date.now();
+    let taken = false;
+    const frameTaken = () => {
+      if (taken) return;
+      taken = true;
+      this.shotsTaken++;
+      if (!this.disposed) this.events.changed();
+    };
     try {
-      const image = await snapshot();
+      const image = await snapshot(frameTaken);
+      frameTaken(); // Callers without an early shutter callback count on resolution.
       void this.controller.settle(ticket, {
         value: { ...image, id: crypto.randomUUID(), batchId: this.batch.id, ordinal: ticket.ordinal, capturedAt, rotated: false },
       });

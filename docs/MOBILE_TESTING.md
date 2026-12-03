@@ -46,7 +46,8 @@ Record phone model, OS, browser version, camera resolution, lighting, stability 
 - [ ] Tap the scan count and open a saved image from the Gallery. Swipe left and right at normal size. Pinch to zoom and swipe to pan within the photo. Zoom back out and confirm swiping browses again.
 - [ ] Force the final image to fail. Batch remains incomplete; no completion alarm until the valid replacement fills its slot.
 - [ ] Feed one card per second and compare the physical count with the saved photos.
-- [ ] Slow a storage write and replace the card while it is pending. Confirm capture continues and queued JPEGs save in order.
+- [ ] Slow a storage write and capture at least 25 photos in both Auto and Manual. Confirm capture continues beyond eight queued photos, the Taken counter increments at each shutter, the gallery count advances only as saves finish, and queued JPEGs save in order. At the batch target, further shots stop and the batch sound plays immediately.
+- [ ] Confirm Taken appears to the left of the saved-image/gallery count. Pause and finish saving, then reload: Taken must remain accurate. Delete a saved photo: the saved count decreases while Taken stays unchanged. Start a fresh batch: both counts reset. A failure before copying a frame must not increase Taken; an encoding failure after the shutter must.
 
 - [ ] Pause while saving. Confirm that the save finishes and new capture waits for Resume.
 - [ ] Resume over the same stationary card: no duplicate. Explicit capture is available if needed.

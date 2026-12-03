@@ -41,6 +41,17 @@ describe('storage, recovery, filenames, ZIP', () => {
     expect(archiveFilename('..', 1)).toBe('Batch#001.zip');
     expect(archiveFilename('CON', 1)).toBe('_CON.zip');
   });
+  it('persists the taken total independently of saved/deleted images and protects it from stale writes',async()=>{
+    const batch=await storage.create(20);
+    expect(batch.takenCount).toBe(0);
+    await storage.saveBatch({...batch,nextOrdinal:12,takenCount:12});
+    await storage.saveBatch({...batch,nextOrdinal:1,takenCount:1});
+    const photo=scan(batch.id,0); await storage.accept(photo); await storage.deleteScans([photo.id]);
+    const restored=await storage.load();
+    expect(restored.batch?.takenCount).toBe(12);
+    expect(restored.scans).toHaveLength(0);
+    await storage.clear(batch.id);
+  });
   it('formats local capture timestamps with 24-hour time and three-digit milliseconds', () => {
     expect(filename(new Date(2026, 0, 2, 3, 4, 5, 6).getTime())).toBe('01-02-26-03-04-05-006.jpg');
     expect(filename(new Date(2026, 10, 24, 23, 59, 58, 987).getTime())).toBe('11-24-26-23-59-58-987.jpg');

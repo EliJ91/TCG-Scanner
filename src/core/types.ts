@@ -22,6 +22,7 @@ export const validZoomOutPercent = (value: number) => Number.isInteger(value) &&
 export interface Batch {
   id: string; number: number; name: string; target: number; createdAt: number;
   status: 'paused' | 'scanning' | 'complete'; nextOrdinal: number;
+  takenCount?: number;
 }
 export interface Snapshot { blob: Blob; width?: number; height?: number }
 export interface Scan extends Snapshot {

@@ -60,7 +60,7 @@ export const storage = {
     const d = await db();
     const tx = d.transaction(['preferences', 'batches'], 'readwrite');
     const number = Number(await tx.objectStore('preferences').get('number') ?? 0) + 1;
-    const batch: Batch = { id: crypto.randomUUID(), target, number, name: name?.trim() || defaultBatchName(number), createdAt: Date.now(), status: 'paused', nextOrdinal: 0 };
+    const batch: Batch = { id: crypto.randomUUID(), target, number, name: name?.trim() || defaultBatchName(number), createdAt: Date.now(), status: 'paused', nextOrdinal: 0, takenCount: 0 };
     await tx.objectStore('batches').put(batch);
     await tx.objectStore('preferences').put(batch.id, 'active');
     await tx.objectStore('preferences').put(number, 'number');
@@ -72,6 +72,7 @@ export const storage = {
       ...current,
       status: current.target === batch.target ? batch.status : current.status,
       nextOrdinal: Math.max(current.nextOrdinal, batch.nextOrdinal),
+      takenCount: Math.max(current.takenCount ?? 0, batch.takenCount ?? 0),
     });
     await tx.done;
   },

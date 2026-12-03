@@ -20,7 +20,6 @@ const photoHoldSlop = 10;
 
 const scannerAlertContent = {
   'batch-full': { title: 'Batch Full', detail: 'You reached the batch limit.', Icon: CheckCheck },
-  'queue-full': { title: 'Scan Queue Full', detail: 'Wait for photos to save before scanning again.', Icon: Layers3 },
   error: { title: 'Scanner Error', detail: '', Icon: TriangleAlert },
   'error-preview': { title: 'Error Sound Preview', detail: 'This sound plays when the scanner reports a problem.', Icon: Volume2 },
 };
@@ -383,7 +382,6 @@ export default function App() {
   else if (!s.loaded) scannerStatus = 'Loading saved photos';
   else if (s.capturing) scannerStatus = 'Taking photo';
   else if (s.pending && batchReserved) scannerStatus = 'Batch captured · saving photos';
-  else if (s.queueFull) scannerStatus = 'Queue full · wait for photos to save';
   else if (s.session === 'starting') scannerStatus = 'Preparing camera';
   else if (s.session === 'paused') scannerStatus = 'Scanning paused';
   else if (s.session === 'scanning') {
@@ -436,14 +434,19 @@ export default function App() {
         </div>
         <div className="scanner-status">
           <span className={`session-state ${s.session === 'scanning' ? 'is-live' : ''} ${failedCount ? 'needs-attention' : ''}`} role="status"><i /><span>{scannerStatus}</span></span>
-          <button type="button" className="scan-count" aria-haspopup="dialog" aria-expanded={showGallery} aria-label={`Open gallery, ${count} saved photos out of ${quantity}${s.pending > 0 ? `, ${s.pending} processing` : ''}`} onClick={openGallery}>
-            <Images size={14} aria-hidden="true" />
-            {s.pending > 0 && <LoaderCircle size={13} className="scan-count-spinner" aria-hidden="true" />}
-            <span>{count}<span> / {quantity}</span></span>
-          </button>
+          <div className="scanner-counts">
+            <span className="taken-count" aria-label={`${s.takenCount} photo${s.takenCount === 1 ? '' : 's'} taken`} title="Photos taken in this batch">
+              <Camera size={14} aria-hidden="true" /><span>{s.takenCount}<small> taken</small></span>
+            </span>
+            <button type="button" className="scan-count" aria-haspopup="dialog" aria-expanded={showGallery} aria-label={`Open gallery, ${count} saved photos out of ${quantity}${s.pending > 0 ? `, ${s.pending} processing` : ''}`} onClick={openGallery}>
+              <Images size={14} aria-hidden="true" />
+              {s.pending > 0 && <LoaderCircle size={13} className="scan-count-spinner" aria-hidden="true" />}
+              <span>{count}<span> / {quantity}</span></span>
+            </button>
+          </div>
         </div>
         <div className="capture-mode-row"><div className="capture-modes" role="group" aria-label="Capture mode"><button aria-pressed={autoMode} onClick={() => s.setCaptureMode('auto')}>Auto</button><button aria-pressed={!autoMode} onClick={() => s.setCaptureMode('manual')}>Manual</button></div></div>
-        {s.cameraPhase !== 'ready' ? <button className="button primary scan-action" disabled={s.cameraPhase === 'requesting'} onClick={() => void s.connectCamera()}><Camera size={19} />{s.cameraPhase === 'requesting' ? 'Requesting camera…' : 'Enable camera'}</button> : !autoMode && s.session !== 'complete' ? <button className="button primary scan-action" disabled={!s.loaded || s.session === 'starting' || !!s.storageIssue || s.capturing || s.queueFull || batchReserved} onClick={() => void s.takePhoto(target)}><Camera size={19} />{s.session === 'starting' ? 'Preparing…' : 'Take photo'}</button> : s.session === 'scanning' ? <button className="button primary scan-action" onClick={s.pause}><Pause size={18} fill="currentColor" />Pause scanning</button> : <button className="button primary scan-action" disabled={!s.loaded || s.session === 'starting' || s.session === 'complete' || batchReserved} onClick={() => void s.start(target)}>
+        {s.cameraPhase !== 'ready' ? <button className="button primary scan-action" disabled={s.cameraPhase === 'requesting'} onClick={() => void s.connectCamera()}><Camera size={19} />{s.cameraPhase === 'requesting' ? 'Requesting camera…' : 'Enable camera'}</button> : !autoMode && s.session !== 'complete' ? <button className="button primary scan-action" disabled={!s.loaded || s.session === 'starting' || !!s.storageIssue || s.capturing || batchReserved} onClick={() => void s.takePhoto(target)}><Camera size={19} />{s.session === 'starting' ? 'Preparing…' : 'Take photo'}</button> : s.session === 'scanning' ? <button className="button primary scan-action" onClick={s.pause}><Pause size={18} fill="currentColor" />Pause scanning</button> : <button className="button primary scan-action" disabled={!s.loaded || s.session === 'starting' || s.session === 'complete' || batchReserved} onClick={() => void s.start(target)}>
           {s.session === 'complete' ? <CheckCheck size={19} /> : <Play size={18} fill="currentColor" />}
           {s.session === 'complete' ? 'Batch complete' : !s.loaded ? (s.storageIssue ? 'Storage unavailable' : 'Loading saved scans…') : s.session === 'starting' ? 'Preparing…' : s.batch ? 'Resume scanning' : 'Start scanning'}
         </button>}
@@ -636,7 +639,7 @@ export default function App() {
         </div>
         <div className="guide-step">
           <h3>Review and download your photos</h3>
-          <p>Tap the photo count below the camera to open the <strong>Gallery</strong>. Capture pauses so you can review or delete photos in either mode. Opening the menu also pauses Auto. To continue in Auto, return to the camera and tap <strong>Resume scanning</strong>.</p>
+          <p><strong>Taken</strong> shows how many photos you have captured in this batch, including photos still processing. The count beside the gallery icon shows saved photos. Tap that count to open the <strong>Gallery</strong>. Capture pauses so you can review or delete photos in either mode. Opening the menu also pauses Auto. To continue in Auto, return to the camera and tap <strong>Resume scanning</strong>.</p>
           <p>After your first photo saves, you can choose <strong>Export ZIP</strong> from the menu or Gallery at any time. The app pauses scanning and finishes saving your photos. Tap <strong>Download ZIP</strong> to save them in one file.</p>
         </div>
         <div className="guide-callout"><ShieldCheck size={18} /><p>Your photos are saved in this browser. Download the ZIP before starting a new batch or clearing browser data.</p></div>

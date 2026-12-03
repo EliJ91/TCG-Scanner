@@ -15,7 +15,7 @@ import { defaultBatchName, defaults, message, ordered, validBatchTarget, type At
 export type Session = 'idle' | 'starting' | 'scanning' | 'paused' | 'complete';
 export type ScannerAlert = {
   id: number;
-  kind: 'batch-full' | 'queue-full' | 'error' | 'error-preview';
+  kind: 'batch-full' | 'error' | 'error-preview';
   detail?: string;
 };
 
@@ -149,8 +149,8 @@ export function useScanner() {
         }
         const current = batchRef.current!;
         const status = pipeline.complete ? 'complete' : pipeline.running ? 'scanning' : 'paused';
-        if (current.nextOrdinal === pipeline.nextOrdinal && current.status === status) return;
-        const updated: Batch = { ...current, nextOrdinal: pipeline.nextOrdinal, status };
+        if (current.nextOrdinal === pipeline.nextOrdinal && current.status === status && current.takenCount === pipeline.takenCount) return;
+        const updated: Batch = { ...current, nextOrdinal: pipeline.nextOrdinal, takenCount: pipeline.takenCount, status };
         batchRef.current = updated;
         setBatch(updated);
         void storage.saveBatch(updated).catch(() => setError('Batch details could not be saved.'));
@@ -289,7 +289,8 @@ export function useScanner() {
     if (!automatic) setCountdown(null);
     // Canvas capture copies the preview immediately. Encoding and saving can finish later.
     try {
-      await c.capture(() => camera.current!.capture(alternateCapture, quality, () => {
+      await c.capture(frameTaken => camera.current!.capture(alternateCapture, quality, () => {
+        frameTaken();
         finishWaitingForFrame();
         if (!mounted.current || controller.current !== c) return;
         const { autoZoom, autoZoomInterval, autoZoomOutPercent, zoom } = settingsRef.current;
@@ -298,10 +299,6 @@ export function useScanner() {
         }
         if (automatic) setCountdown('snapped');
         if (c.atBatchLimit) announceBatchLimit(currentBatch.id);
-        else if (c.queueFull) {
-          showAlert('queue-full');
-          audio.current?.queueFull();
-        }
         else audio.current?.success();
       }, flipInterface, imageAdjustments));
     }
@@ -713,7 +710,7 @@ export function useScanner() {
     return () => clearInterval(timer);
   }, [storageIssue]);
   const original = useCallback(async (id: string) => (await controller.current?.original(id)), []);
-  return { videoRef, batch, batchName, scans, attempts: [...attempts.filter(item => !retained.some(photo => photo.id === item.id)), ...retained], settings, setSettings: updateSettings, resetSettings, setCaptureMode, setZoom, zoomGesture, session, error, setError, notice, alert, loaded, pending, capturing, queueFull: controller.current?.queueFull ?? false, batchAtLimit: controller.current?.atBatchLimit ?? false, storageIssue,
+  return { videoRef, batch, batchName, scans, takenCount: controller.current?.takenCount ?? 0, attempts: [...attempts.filter(item => !retained.some(photo => photo.id === item.id)), ...retained], settings, setSettings: updateSettings, resetSettings, setCaptureMode, setZoom, zoomGesture, session, error, setError, notice, alert, loaded, pending, capturing, batchAtLimit: controller.current?.atBatchLimit ?? false, storageIssue,
     cameraPhase, connectCamera, openBrowserSuggested,
     reading, countdown, cameraSize, capabilities, devices, start, takePhoto, pause: () => pause(), stop,
     keepOriginal, resizeBatch, removeScans, discard, clear, switchCamera, control, renameBatch,

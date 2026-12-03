@@ -59,9 +59,57 @@ it('retains the same JPEG for retry after a failed save', async () => {
 it('releases the slot after a camera encoding error', async () => {
   await setup(1);
   await expect(pipeline.capture(async () => { throw new Error('Encoding failed'); })).rejects.toThrow('Encoding failed');
+  expect(pipeline.takenCount).toBe(0);
   expect(pipeline.hasCapacity).toBe(true);
   await pipeline.capture(photo);
   await vi.waitFor(() => expect(pipeline.complete).toBe(true));
+  expect(pipeline.takenCount).toBe(1);
+});
+
+it('counts the actual shutter once before encoding finishes, independently of reservations', async () => {
+  await setup(2);
+  let copied!: () => void, encoded!: (image: Awaited<ReturnType<typeof photo>>) => void;
+  const capture = pipeline.capture(frameTaken => {
+    copied = frameTaken;
+    return new Promise(resolve => { encoded = resolve; });
+  });
+  expect(pipeline.pending).toBe(1);
+  expect(pipeline.takenCount).toBe(0);
+  copied(); copied();
+  expect(pipeline.takenCount).toBe(1);
+  expect(pipeline.count).toBe(0);
+  encoded(await photo()); await capture;
+  await vi.waitFor(() => expect(pipeline.count).toBe(1));
+  expect(pipeline.takenCount).toBe(1);
+});
+
+it('keeps the taken count when an already-copied frame fails to encode', async () => {
+  await setup(2);
+  await expect(pipeline.capture(async frameTaken => { frameTaken(); throw new Error('Encoding failed'); })).rejects.toThrow('Encoding failed');
+  expect(pipeline.takenCount).toBe(1);
+  expect(pipeline.count).toBe(0);
+  await pipeline.capture(photo);
+  await vi.waitFor(() => expect(pipeline.count).toBe(1));
+  expect(pipeline.takenCount).toBe(2);
+});
+
+it('queues a whole large batch behind a blocked save without an independent queue cap', async () => {
+  const events = await setup(128);
+  const accept = storage.accept;
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  vi.spyOn(storage,'accept').mockImplementationOnce(async scan => { await blocked; await accept(scan); });
+  const snapshot = vi.fn(photo);
+  for(let index=0;index<140;index++) await pipeline.capture(snapshot);
+  expect(snapshot).toHaveBeenCalledTimes(128);
+  expect(pipeline.pending).toBe(128);
+  expect(pipeline.takenCount).toBe(128);
+  expect(pipeline.count).toBe(0);
+  expect(pipeline.atBatchLimit).toBe(true);
+  release();
+  await vi.waitFor(() => expect(pipeline.complete).toBe(true));
+  expect(events.saved.mock.calls.map(([scan])=>scan.ordinal)).toEqual(Array.from({length:128},(_,index)=>index));
+  expect(pipeline.takenCount).toBe(128);
 });
 
 it('queues several shutters during a blocked write and saves in capture order', async () => {
