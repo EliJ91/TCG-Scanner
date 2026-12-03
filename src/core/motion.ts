@@ -1,4 +1,4 @@
-import type { CardPresence } from './card-presence';
+import { previewWidth, type CardPresence } from './card-presence';
 import { defaults } from './types';
 
 export type MotionState = 'waiting' | 'moving' | 'focusing' | 'stabilizing' | 'ready';
@@ -8,9 +8,43 @@ export interface MotionReading {
   awaitingPlacement?: boolean;
 }
 
+/** Compare local structure, independently of surface color and exposure/gain.
+ * Short horizontal strips also cancel rolling-light bands. A correlated blur
+ * does not count as placement, and no buffers are allocated while comparing.
+ */
+function placementChanged(gray: Uint8Array, reference: Uint8Array) {
+  const strip = previewWidth / 4, minimum = Math.ceil(gray.length * 0.008);
+  let changed = 0, changedRows = 0, lastChangedRow = -1;
+  for (let start = 0; start < gray.length; start += strip) {
+    let sum = 0, referenceSum = 0, squares = 0, referenceSquares = 0, cross = 0;
+    for (let i = start; i < start + strip; i++) {
+      const value = gray[i], before = reference[i];
+      sum += value; referenceSum += before;
+      squares += value * value; referenceSquares += before * before; cross += value * before;
+    }
+    const variance = Math.max(0, squares - sum * sum / strip);
+    const referenceVariance = Math.max(0, referenceSquares - referenceSum * referenceSum / strip);
+    if (variance + referenceVariance < strip * 16) continue;
+    const correlation = (cross - sum * referenceSum / strip) / Math.sqrt(variance * referenceVariance);
+    if (correlation >= 0.9) continue;
+    const scale = Math.max(4, Math.sqrt(variance / strip));
+    const referenceScale = Math.max(4, Math.sqrt(referenceVariance / strip));
+    for (let i = start; i < start + strip; i++) {
+      if (Math.abs((gray[i] - sum / strip) / scale - (reference[i] - referenceSum / strip) / referenceScale) <= 0.8) continue;
+      changed++;
+      const row = Math.floor(i / previewWidth);
+      if (row !== lastChangedRow) { changedRows++; lastChangedRow = row; }
+    }
+    if (changed >= minimum && changedRows >= 3) return true;
+  }
+  return false;
+}
+
 /** One quiet interval per placement, rearmed by removal or a new card on top. */
 export class MotionDetector {
   private previous?: Uint8Array;
+  private captured?: Uint8Array;
+  private hasReference = false;
   private noise = 2;
   private score = 0;
   private state: MotionState = 'waiting';
@@ -27,6 +61,7 @@ export class MotionDetector {
 
   reset(requireRemoval = this.needsRemoval) {
     this.previous = undefined;
+    this.hasReference = false;
     this.state = 'waiting';
     this.stableStart = this.lastTime = null;
     this.needsRemoval = requireRemoval;
@@ -41,6 +76,13 @@ export class MotionDetector {
     // Compare the next frame to the one just captured, even during JPEG encoding.
     this.previous = previous;
     this.lastTime = lastTime;
+    if (previous) this.remember(previous);
+  }
+
+  private remember(gray: Uint8Array) {
+    if (this.captured?.length !== gray.length) this.captured = new Uint8Array(gray.length);
+    this.captured!.set(gray);
+    this.hasReference = true;
   }
 
   update(gray: Uint8Array, now: number, presence: CardPresence, focused = true): MotionReading {
@@ -48,6 +90,11 @@ export class MotionDetector {
     const previous = this.previous;
     this.lastTime = now;
     this.score = 0;
+    // The stillness preference must not disable detection of the next physical
+    // placement. Compare to the shutter frame too, so slow changes accumulate.
+    const placementMoving = !!previous && this.needsRemoval && placementChanged(gray, previous);
+    const newPlacement = this.awaitingNextCard && (placementMoving
+      || (this.hasReference && placementChanged(gray, this.captured!)));
     if (previous) {
       // Remove a uniform exposure shift before counting changed pixels.
       let shift = 0;
@@ -65,13 +112,12 @@ export class MotionDetector {
       previous.set(gray);
     } else this.previous = gray.slice();
 
-    // A new card on the stack can change only the artwork within the frame.
-    const threshold = this.awaitingNextCard ? this.sensitivity / 2 : this.sensitivity;
-    const moving = this.sensitivity < 1 && this.score > threshold;
+    const moving = (this.sensitivity < 1 && this.score > this.sensitivity) || placementMoving;
     if (this.needsRemoval) {
+      if (!this.hasReference) this.remember(gray);
       this.emptyFrames = presence === 'empty' ? this.emptyFrames + 1 : 0;
       if (this.emptyFrames >= 2) this.needsRemoval = false;
-      if (moving) this.movedSinceCapture = true;
+      if (newPlacement) this.movedSinceCapture = true;
     }
     if (presence !== 'card' || this.awaitingNextCard || !previous) {
       this.state = 'waiting';

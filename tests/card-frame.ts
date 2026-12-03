@@ -45,6 +45,18 @@ export function printedCard(seed = 0, background = 248, border = 241, bounds = {
   return frame;
 }
 
+/** A hand/card passing over part of the artwork before an identical card settles. */
+export function coveredCard(frame: Uint8Array) {
+  const result = frame.slice();
+  for (let y = 40; y < 75; y++) result.fill(145, y * previewWidth + 55, y * previewWidth + 75);
+  return result;
+}
+
+export function lowContrastCard(background: number, seed = 0) {
+  return printedCard(seed, background, background).map(value => value === background
+    ? background : background > 128 ? Math.round(229 + value / 14) : Math.round(value / 8));
+}
+
 export function softenedFrame(frame: Uint8Array) {
   const result = frame.slice();
   for (let y = 1; y < previewHeight - 1; y++) {

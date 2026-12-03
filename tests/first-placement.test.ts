@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { CardPresenceDetector } from '../src/core/card-presence';
 import { FirstPlacementGuard } from '../src/core/first-placement';
-import { emptyFrame, noisySurface, obstructedFrame, printedCard, shadowedSurface, softenedFrame } from './card-frame';
+import { emptyFrame, lowContrastCard, noisySurface, obstructedFrame, printedCard, shadowedSurface, softenedFrame } from './card-frame';
 
 function setup() {
   const detector = new CardPresenceDetector();
@@ -12,6 +12,12 @@ function setup() {
   };
   return { guard, changed };
 }
+
+it.each([0, 248])('allows a low-contrast first card on background %i without arming on the empty scene', background => {
+  const { changed } = setup();
+  for (let i = 0; i < 4; i++) expect(changed(emptyFrame(background))).toBe(false);
+  expect(changed(lowContrastCard(background))).toBe(true);
+});
 
 it('ignores a static card-like background through exposure changes and focus settling', () => {
   const { changed } = setup();

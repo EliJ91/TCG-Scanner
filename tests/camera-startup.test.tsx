@@ -8,7 +8,7 @@ import * as exportTools from '../src/core/export';
 import { cacheBatchName, cachedBatchName } from '../src/core/preferences';
 import { defaults, photoTimestamp, type Settings } from '../src/core/types';
 import { CardPresenceDetector, previewHeight, previewWidth } from '../src/core/card-presence';
-import { emptyFrame, flickeringFrame, noisySurface, obstructedFrame, printedCard, shadowedSurface, softenedFrame } from './card-frame';
+import { coveredCard, emptyFrame, flickeringFrame, lowContrastCard, noisySurface, obstructedFrame, printedCard, shadowedSurface, softenedFrame } from './card-frame';
 
 const mocks = vi.hoisted(() => ({
   load: vi.fn(), settings: vi.fn(), saveBatch: vi.fn(), create: vi.fn(), rename: vi.fn(),
@@ -670,6 +670,55 @@ describe('manual capture, continuous errors, and batch naming', () => {
     expect(mocks.accept).toHaveBeenCalledTimes(1);
     await act(async () => finishSaving());
     expect(mocks.accept.mock.calls.map(([scan]) => scan.ordinal)).toEqual([0, 1, 2]);
+  });
+  it.each([
+    { background: 0, flipped: false }, { background: 248, flipped: false },
+    { background: 0, flipped: true }, { background: 248, flipped: true },
+  ])('scans identical and different cards through stacking or short removal on background $background (flipped $flipped)', async ({ background, flipped }) => {
+    let finishSaving!: () => void;
+    mocks.accept.mockImplementationOnce(() => new Promise<void>(resolve => { finishSaving = resolve; }));
+    const empty = emptyFrame(background), first = printedCard(0, background, background);
+    const { tick } = await startAutoPreview(100, empty, flipped, { settings: { sensitivity: 1 }, videoFrames: true });
+    await tick(0, empty); await tick(33, empty);
+    await tick(200, empty);
+    expect(mocks.capture).not.toHaveBeenCalled();
+    const settle = async (card: Uint8Array) => {
+      await tick(33, card); await tick(33, card); await tick(33, card); await tick(100);
+    };
+    await settle(first);
+    expect(mocks.capture).toHaveBeenCalledTimes(1);
+    await tick(300, first);
+    expect(mocks.capture).toHaveBeenCalledTimes(1);
+
+    // Identical cards are recognized from the placement, never by artwork IDs.
+    await tick(33, coveredCard(first)); await settle(first);
+    expect(mocks.capture).toHaveBeenCalledTimes(2);
+    await tick(33, empty);
+    expect(mocks.capture).toHaveBeenCalledTimes(2);
+    await settle(first);
+    expect(mocks.capture).toHaveBeenCalledTimes(3);
+
+    const next = printedCard(1, background, background);
+    await settle(next);
+    expect(mocks.capture).toHaveBeenCalledTimes(4);
+    for (let i = 0; i < 8; i++) await tick(33, flickeringFrame(next, i / 2));
+    expect(mocks.capture).toHaveBeenCalledTimes(4);
+    await tick(33, empty); await tick(33, empty); await tick(200, empty);
+    expect(mocks.capture).toHaveBeenCalledTimes(4);
+    expect(mocks.accept).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('.taken-count')?.textContent).toBe('4 taken');
+    await act(async () => finishSaving());
+    expect(mocks.accept.mock.calls.map(([scan]) => scan.ordinal)).toEqual([0, 1, 2, 3]);
+  });
+  it.each([0, 248])('captures a first low-contrast card against background %i after the original empty scene settles', async background => {
+    const empty = emptyFrame(background), card = lowContrastCard(background);
+    const { tick } = await startAutoPreview(100, empty);
+    await tick(0, empty); await tick(33, empty); await tick(200, empty);
+    expect(mocks.capture).not.toHaveBeenCalled();
+    await tick(33, card); await tick(33, card); await tick(33, card); await tick(100);
+    expect(mocks.capture).toHaveBeenCalledOnce();
+    await tick(300, card);
+    expect(mocks.capture).toHaveBeenCalledOnce();
   });
   it('continues manual capture beyond eight queued photos and shows taken separately from saved', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

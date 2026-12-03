@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { CardPresenceDetector } from '../src/core/card-presence';
 import { MotionDetector, toLuma } from '../src/core/motion';
-import { emptyFrame, noisySurface, obstructedFrame, printedCard, shadowedSurface } from './card-frame';
+import { coveredCard, emptyFrame, flickeringFrame, lowContrastCard, noisySurface, obstructedFrame, printedCard, shadowedSurface, softenedFrame } from './card-frame';
 
 const presence = new CardPresenceDetector();
 function sample(d: MotionDetector, frame: Uint8Array, now: number) {
@@ -9,6 +9,49 @@ function sample(d: MotionDetector, frame: Uint8Array, now: number) {
 }
 
 describe('card-gated motion', () => {
+  it.each([0, 248])('recognizes low-contrast printed cards against background %i without requiring a contrasting border', background => {
+    const card = lowContrastCard(background);
+    expect(presence.detect(card)).toBe('card');
+    expect(presence.detect(card.slice().reverse())).toBe('card');
+  });
+
+  it.each([0, 248])('rearms for local placements and identical artwork on background %i at maximum stillness tolerance', background => {
+    const d = new MotionDetector(10, 1), first = printedCard(0, background, background);
+    sample(d, first, 0); sample(d, first, 33); expect(d.advance(43).state).toBe('ready'); d.consume();
+    expect(sample(d, first, 66).awaitingNextCard).toBe(true);
+    // Only part of the card moves; the settled image is byte-for-byte identical.
+    sample(d, coveredCard(first), 99);
+    expect(sample(d, first, 132).awaitingNextCard).toBe(false);
+    sample(d, first, 165); expect(d.advance(175).state).toBe('ready'); d.consume();
+    expect(sample(d, first, 198).awaitingNextCard).toBe(true);
+    const next = printedCard(1, background, background);
+    sample(d, next, 231); sample(d, next, 264);
+    expect(d.advance(274).state).toBe('ready'); d.consume();
+    for (let now = 300; now <= 600; now += 30) expect(sample(d, next, now).state).toBe('waiting');
+    // Even a short removal must permit another copy of the same card.
+    expect(sample(d, emptyFrame(background), 630).state).toBe('waiting');
+    sample(d, next, 660); sample(d, next, 693);
+    expect(d.advance(703).state).toBe('ready');
+  });
+
+  it('does not rearm a stationary card because of lighting bands, sensor noise, or focus-only changes', () => {
+    const d = new MotionDetector(10), card = printedCard();
+    sample(d, card, 0); sample(d, card, 33); d.advance(43); d.consume();
+    const variations = [card.map((v, i) => v + i % 3 - 1), softenedFrame(card), card,
+      ...Array.from({ length: 12 }, (_, phase) => flickeringFrame(card, phase / 2)),
+      ...Array.from({ length: 12 }, (_, phase) => flickeringFrame(card, phase / 2, true)), card];
+    variations.forEach((frame, index) => {
+      expect(sample(d, frame, 66 + index * 33)).toMatchObject({ state: 'waiting', awaitingNextCard: true });
+    });
+  });
+
+  it.each([0, 248])('rearms for different low-contrast artwork on background %i', background => {
+    const d = new MotionDetector(10, 1), first = lowContrastCard(background), next = lowContrastCard(background, 1);
+    sample(d, first, 0); sample(d, first, 33); expect(d.advance(43).state).toBe('ready'); d.consume();
+    expect(sample(d, next, 66).awaitingNextCard).toBe(false);
+    sample(d, next, 99); expect(d.advance(109).state).toBe('ready');
+  });
+
   it.each([1, 8, 144])('does not identify noise on an empty surface as a card (seed %s)', seed => {
     const frame = noisySurface(seed);
     expect(presence.detect(frame)).not.toBe('card');
@@ -29,7 +72,7 @@ describe('card-gated motion', () => {
     expect(sample(detector, moved, 232)).toMatchObject({ state: 'waiting', awaitingNextCard: true });
   });
 
-  it('ignores even full-frame movement at maximum tolerance without duplicating a card', () => {
+  it('keeps maximum stillness tolerance while allowing a new placement to rearm capture', () => {
     const detector = new MotionDetector(100, 1);
     const first = emptyFrame().map((_, index) => index % 2 ? 30 : 220);
     const moved = first.map(value => 250 - value);
@@ -39,9 +82,23 @@ describe('card-gated motion', () => {
     expect(detector.advance(133).state).toBe('ready');
     detector.consume();
     detector.update(first, 166, 'card');
-    expect(detector.update(moved, 199, 'card')).toMatchObject({ score: 1, state: 'waiting', awaitingNextCard: true });
+    expect(detector.update(moved, 199, 'card')).toMatchObject({ score: 1, state: 'moving', awaitingNextCard: false });
     detector.update(emptyFrame(), 232, 'empty');
     expect(detector.update(emptyFrame(), 265, 'empty').awaitingNextCard).toBe(false);
+  });
+
+  it('accumulates a slow placement against the captured frame rather than losing small per-frame changes', () => {
+    const d = new MotionDetector(10, 0.9999), card = printedCard();
+    sample(d, card, 0); sample(d, card, 33); d.advance(43); d.consume();
+    for (let bottom = 45; bottom <= 75; bottom += 5) {
+      const partial = card.slice();
+      for (let y = 40; y < bottom; y++) partial.fill(145, y * 160 + 55, y * 160 + 75);
+      sample(d, partial, 66 + (bottom - 45) / 5 * 33);
+    }
+    expect(d.advance(265).awaitingNextCard).toBe(false);
+    expect(sample(d, card, 300).awaitingNextCard).toBe(false);
+    sample(d, card, 333);
+    expect(d.advance(343).state).toBe('ready');
   });
 
   it.each([248, 45])('distinguishes a silver-bordered card from a plain surface at brightness %i', level => {
