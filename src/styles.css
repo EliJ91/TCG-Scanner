@@ -326,6 +326,11 @@ input[type='range'] { width: 100%; margin: 16px 0 7px; }
 .advanced-settings > div { padding-top: 20px; }
 .auto-zoom-settings > div { padding-top: 12px; }
 .auto-zoom-settings .setting:last-child { margin-bottom: 0; }
+.setting > .zoom-out-controls { gap: 12px; margin: 12px 0 7px; }
+.zoom-out-controls > input[type='range'] { flex: 1; width: auto; min-width: 0; margin: 0; }
+.zoom-out-value { display: flex; align-items: center; gap: 6px; }
+.auto-zoom-settings .zoom-out-value input[type='number'] { width: 76px; min-height: 44px; padding: 8px; font-size: 16px; text-align: right; }
+.zoom-out-value > span { color: var(--muted); }
 .settings-pause-note { margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 12px; line-height: 1.7; }
 .settings-pause-note .button { width: 100%; margin-top: 10px; }
 .install-scanner { margin-top: 14px; }

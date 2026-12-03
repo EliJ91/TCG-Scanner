@@ -7,7 +7,7 @@ import { useImageAdjustmentFilter } from './ImageAdjustmentFilter';
 import { useTheme } from './useTheme';
 import { BlobImage, PhotoViewer, useReviewPhoto } from './PhotoViewer';
 import { createZip, downloadArchive, rotateScan } from './core/export';
-import { archiveFilename, autoZoomOutLevels, filename, maxBatchTarget, message, motionSensitivityRange, photoTimestamp, photoWaitTimes, validBatchTarget, type Batch, type Scan } from './core/types';
+import { archiveFilename, filename, maxBatchTarget, message, motionSensitivityRange, photoTimestamp, photoWaitTimes, validBatchTarget, validZoomOutPercent, type Batch, type Scan } from './core/types';
 
 const photoQualities = [
   { value: 0.8, label: 'Lowest' },
@@ -134,6 +134,9 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showImageAdjustments, setShowImageAdjustments] = useState(false);
   const [zoomIntervalDraft, setZoomIntervalDraft] = useState<string>();
+  const [zoomOutDraft, setZoomOutDraft] = useState<string>();
+  useEffect(() => { if (!showSettings) setZoomOutDraft(undefined); }, [showSettings]);
+  const zoomOutInvalid = zoomOutDraft !== undefined && !validZoomOutPercent(Number(zoomOutDraft));
   const [showHelp, setShowHelp] = useState(false); const [selected, setSelected] = useState<string>();
   const [clearPrompt, setClearPrompt] = useState<'manual' | 'download'>();
   const [deleteIds, setDeleteIds] = useState<string[]>();
@@ -541,8 +544,28 @@ export default function App() {
                 onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
             </label>
             <Setting label="Zoom out amount" value={`${s.settings.autoZoomOutPercent}%`} hint="100% zooms all the way out. Smaller amounts move partway toward the widest view.">
-              <input aria-label="Zoom out amount" aria-valuetext={`${s.settings.autoZoomOutPercent}%`} type="range" min="0" max={autoZoomOutLevels.length - 1} step="1"
-                value={autoZoomOutLevels.indexOf(s.settings.autoZoomOutPercent)} onChange={event => s.setSettings({ ...s.settings, autoZoomOutPercent: autoZoomOutLevels[event.currentTarget.valueAsNumber] })} />
+              <div className="zoom-out-controls">
+                <input aria-label="Zoom out amount" aria-valuetext={`${s.settings.autoZoomOutPercent}%`} type="range" min="1" max="100" step="1"
+                  value={s.settings.autoZoomOutPercent} onChange={event => {
+                    const amount = event.currentTarget.valueAsNumber;
+                    if (!validZoomOutPercent(amount)) return;
+                    setZoomOutDraft(undefined);
+                    s.setSettings({ ...s.settings, autoZoomOutPercent: amount });
+                  }} />
+                <div className="zoom-out-value">
+                  <input aria-label="Zoom out amount percentage" type="number" inputMode="numeric" min="1" max="100" step="1"
+                    value={zoomOutDraft ?? s.settings.autoZoomOutPercent} aria-invalid={zoomOutInvalid} aria-describedby={zoomOutInvalid ? 'zoom-out-error' : undefined}
+                    onChange={event => {
+                      setZoomOutDraft(event.currentTarget.value);
+                      const amount = event.currentTarget.valueAsNumber;
+                      if (validZoomOutPercent(amount)) s.setSettings({ ...s.settings, autoZoomOutPercent: amount });
+                    }}
+                    onBlur={() => setZoomOutDraft(undefined)}
+                    onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
+                  <span aria-hidden="true">%</span>
+                </div>
+              </div>
+              {zoomOutInvalid && <p id="zoom-out-error" className="name-error" role="alert">Enter a whole number from 1 to 100.</p>}
             </Setting>
           </div>
         </details>
@@ -590,7 +613,7 @@ export default function App() {
         <h3><ArrowDownToLine size={16} /> Add to your home screen</h3><p className="setting-hint">On iPhone, open Safari’s Share menu and tap Add to Home Screen. On Android, look for Install app in your browser’s menu.</p>{installPrompt && <button className="button outline install-scanner" onClick={() => { void installPrompt.prompt(); setInstallPrompt(undefined); }}>Install app</button>}
       </div></details>
       <p className="setting-hint settings-reset-hint">Reset settings restores the original settings and keeps your saved photos.</p>
-    </div><div className="dialog-footer"><button className="button outline" disabled={!s.loaded || busy || s.capturing || working || s.cameraPhase === 'requesting'} title={busy ? 'Pause scanning to reset settings' : 'Restore defaults and keep your photos'} onClick={() => void safe(async () => { await s.resetSettings(); setZoomIntervalDraft(undefined); theme.setDark(window.matchMedia('(prefers-color-scheme: dark)').matches); })}>Reset settings</button><button className="button dark" onClick={() => setShowSettings(false)}>Done</button></div></Dialog>}
+    </div><div className="dialog-footer"><button className="button outline" disabled={!s.loaded || busy || s.capturing || working || s.cameraPhase === 'requesting'} title={busy ? 'Pause scanning to reset settings' : 'Restore defaults and keep your photos'} onClick={() => void safe(async () => { await s.resetSettings(); setZoomIntervalDraft(undefined); setZoomOutDraft(undefined); theme.setDark(window.matchMedia('(prefers-color-scheme: dark)').matches); })}>Reset settings</button><button className="button dark" onClick={() => setShowSettings(false)}>Done</button></div></Dialog>}
     {showImageAdjustments && <Dialog title="Image Adjustments" className="image-adjustment-dialog" close={() => setShowImageAdjustments(false)}>
       <ImageAdjustments values={s.settings} source={s.videoRef.current} cameraReady={s.cameraPhase === 'ready'} requesting={s.cameraPhase === 'requesting'} zoom={s.settings.zoom} flipped={s.settings.flipInterface} loaded={s.loaded} cameraError={s.error}
         enable={() => void s.connectCamera()} cancel={() => setShowImageAdjustments(false)} save={values => { s.setSettings({ ...s.settings, ...values }); setShowImageAdjustments(false); }} />

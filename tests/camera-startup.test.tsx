@@ -1109,6 +1109,39 @@ describe('manual capture, continuous errors, and batch naming', () => {
     expect(mocks.capture).toHaveBeenCalledWith(true, 1, expect.any(Function), true, {brightness:100,contrast:100,saturation:100,gamma:1});
     expect(mocks.accept).toHaveBeenCalledOnce();
   });
+  it('validates typed zoom-out amounts, keeps the slider synchronized and restores an exact percentage', async () => {
+    const number = '[aria-label="Zoom out amount percentage"]', slider = '[aria-label="Zoom out amount"]';
+    const field = () => container.querySelector<HTMLInputElement>(number)!;
+    const range = () => container.querySelector<HTMLInputElement>(slider)!;
+    const openSettings = async () => {
+      await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Open menu"]')!.click());
+      await click('Settings');
+      await act(async () => container.querySelector<HTMLElement>('.auto-zoom-settings summary')!.click());
+    };
+    await renderApp(); await openSettings();
+    for(const invalid of ['', '0', '101', '17.5']) {
+      await input(number,invalid);
+      expect(field().getAttribute('aria-invalid')).toBe('true');
+      expect(range().value).toBe('20');
+      expect(JSON.parse(localStorage.getItem('cardslinger-settings')!).autoZoomOutPercent).toBe(20);
+    }
+    await act(async () => { field().focus(); field().blur(); });
+    expect(field().value).toBe('20');
+    expect(field().getAttribute('aria-invalid')).toBe('false');
+    for(const value of ['1','100','17']) {
+      await input(number,value);
+      expect(range().value).toBe(value);
+      expect(field().getAttribute('aria-invalid')).toBe('false');
+    }
+    await input(slider,'35'); expect(field().value).toBe('35');
+    await input(number,'19');
+    await input(number,'101');
+    await click('Done'); await openSettings();
+    expect(field().value).toBe('19'); expect(range().value).toBe('19');
+    await act(async () => root.unmount()); root=createRoot(container);
+    await renderApp(); await openSettings();
+    expect(field().value).toBe('19'); expect(range().value).toBe('19');
+  });
   it('zooms out at the selected photo interval while saves are still queued', async () => {
     localStorage.setItem('cardslinger-settings', JSON.stringify({ ...defaults, zoom: 2 }));
     await renderApp();
@@ -1117,9 +1150,12 @@ describe('manual capture, continuous errors, and batch naming', () => {
     await act(async () => container.querySelector<HTMLInputElement>('.auto-zoom input[type="checkbox"]')!.click());
     await act(async () => container.querySelector<HTMLElement>('.auto-zoom-settings summary')!.click());
     await input('.auto-zoom-settings input[type="number"]', '2');
-    await input('[aria-label="Zoom out amount"]', '5');
+    await input('[aria-label="Zoom out amount"]', '25');
+    expect(container.querySelector<HTMLInputElement>('[aria-label="Zoom out amount percentage"]')!.value).toBe('25');
+    await input('[aria-label="Zoom out amount percentage"]', '17');
+    expect(container.querySelector<HTMLInputElement>('[aria-label="Zoom out amount"]')!.value).toBe('17');
     expect(JSON.parse(localStorage.getItem('cardslinger-settings')!)).toMatchObject({
-      autoZoom: true, autoZoomInterval: 2, autoZoomOutPercent: 25,
+      autoZoom: true, autoZoomInterval: 2, autoZoomOutPercent: 17,
     });
     await click('Done');
     await click('Manual');
@@ -1129,12 +1165,12 @@ describe('manual capture, continuous errors, and batch naming', () => {
     await click('Take photo');
     expect(mocks.zoom).toHaveBeenLastCalledWith(2);
     await click('Take photo');
-    expect(mocks.zoom).toHaveBeenLastCalledWith(1.75);
+    expect(mocks.zoom).toHaveBeenLastCalledWith(1.83);
     expect(mocks.accept).toHaveBeenCalledOnce();
     await click('Take photo');
-    expect(mocks.zoom).toHaveBeenLastCalledWith(1.75);
+    expect(mocks.zoom).toHaveBeenLastCalledWith(1.83);
     await click('Take photo');
-    expect(mocks.zoom).toHaveBeenLastCalledWith(1.5625);
+    expect(mocks.zoom.mock.calls.at(-1)?.[0]).toBeCloseTo(1.6889,6);
     await act(async () => finishSaving());
     expect(container.querySelector('.scan-count')?.textContent).toBe('4 / 50');
   });

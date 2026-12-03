@@ -72,6 +72,8 @@ Deleting a stored scan reduces the count and pauses the scanner, including a pre
 
 ## Settings
 
+In **Auto zoom settings**, choose how many photos to take between zoom changes. Set **Zoom out amount** with the slider or type a whole percentage from **1–100%**. Both controls stay synchronized and valid values save automatically. **100%** returns to the widest view; smaller percentages move partway toward it.
+
 **Menu → Settings** starts with Dark mode, Wait before each photo, and Sounds/Volume. Camera and photo tuning stay inside **Advanced settings**. Selected camera, resolution, zoom, flashlight, capture mode, and tuning are saved in browser preferences and restored on entry. Old manual focus preferences are cleared so autofocus can operate. A missing remembered camera falls back to the rear camera. **Reset settings** restores defaults and the device's theme preference while keeping photos and the batch. Pause capture before resetting. The old default of 220 ms migrates to 100 ms. Other previously saved delays round to the nearest slider stop.
 
 | Control | Default | Notes |

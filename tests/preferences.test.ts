@@ -42,6 +42,12 @@ describe('browser-cached camera preferences',()=>{
     expect(normalizeSettings({ sensitivity: 1 }).sensitivity).toBe(1);
     expect(normalizeSettings({ sensitivity: 1.1 }).sensitivity).toBe(1);
   });
+  it('preserves custom whole zoom-out percentages and rejects invalid values',()=>{
+    cacheSettings({...defaults,autoZoomOutPercent:17});
+    expect(normalizeSettings(readCachedSettings()).autoZoomOutPercent).toBe(17);
+    for(const amount of [1,35,100]) expect(normalizeSettings({autoZoomOutPercent:amount}).autoZoomOutPercent).toBe(amount);
+    for(const amount of [0,101,17.5,NaN,Infinity]) expect(normalizeSettings({autoZoomOutPercent:amount}).autoZoomOutPercent).toBe(defaults.autoZoomOutPercent);
+  });
   it('leaves room for the IndexedDB fallback if the synchronous cache is absent or damaged',()=>{
     expect(readCachedSettings()).toBeUndefined();
     localStorage.setItem('cardslinger-settings','invalid');expect(readCachedSettings()).toBeUndefined();

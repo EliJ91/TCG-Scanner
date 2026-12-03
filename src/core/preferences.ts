@@ -1,4 +1,4 @@
-import { autoZoomOutLevels, defaults, motionSensitivityRange, photoWaitTimes, validBatchTarget, type Settings } from './types';
+import { defaults, motionSensitivityRange, photoWaitTimes, validBatchTarget, validZoomOutPercent, type Settings } from './types';
 import { normalizeImageAdjustments } from './image-adjustments';
 const key = 'cardslinger-settings';
 const batchNameKey = 'cardslinger-custom-batch-name';
@@ -15,7 +15,7 @@ export function normalizeSettings(saved?: SavedSettings): Settings {
   if (!validBatchTarget(next.batchTarget)) next.batchTarget = defaults.batchTarget;
   next.autoZoom = current.autoZoom === true;
   if (!validBatchTarget(next.autoZoomInterval)) next.autoZoomInterval = defaults.autoZoomInterval;
-  if (!autoZoomOutLevels.includes(next.autoZoomOutPercent)) next.autoZoomOutPercent = defaults.autoZoomOutPercent;
+  if (!validZoomOutPercent(next.autoZoomOutPercent)) next.autoZoomOutPercent = defaults.autoZoomOutPercent;
   next.zoom = Number.isFinite(next.zoom) ? Math.max(1, Math.min(3, next.zoom)) : defaults.zoom;
   const savedWait = next.stabilityMs;
   next.stabilityMs = Number.isFinite(savedWait)
