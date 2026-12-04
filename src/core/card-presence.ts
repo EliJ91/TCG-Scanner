@@ -66,7 +66,10 @@ export class CardPresenceDetector {
       for (let col = 0; col < columns; col++) {
         const index = row * columns + col, mean = this.means[index], detail = this.details[index];
         const printed = detail > Math.max(3.5, surfaceDetail + 2.5);
-        if (detail > 1.2 && this.coherence[index] > 0.32) {
+        // Illustrations and sparse text contain long coherent edges without
+        // dense pixel peaks. Keep the edge agreement strict, while allowing
+        // those smoother printed regions on a white/silver card.
+        if (detail > 0.4 && this.coherence[index] > 0.4) {
           if (structured === 0) { structureRow = row; structureCol = col; }
           structureRows ||= row !== structureRow;
           structureCols ||= col !== structureCol;

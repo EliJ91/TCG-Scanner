@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { CardPresenceDetector } from '../src/core/card-presence';
 import { MotionDetector, toLuma } from '../src/core/motion';
-import { coveredCard, emptyFrame, flickeringFrame, lowContrastCard, noisySurface, obstructedFrame, printedCard, sensorNoise, shadowedSurface, shiftedFrame, softenedFrame } from './card-frame';
+import { coveredCard, emptyFrame, flickeringFrame, illustratedCard, lowContrastCard, noisySurface, obstructedFrame, printedCard, sensorNoise, shadowedSurface, shiftedFrame, softenedFrame } from './card-frame';
 
 const presence = new CardPresenceDetector();
 function sample(d: MotionDetector, frame: Uint8Array, now: number) {
@@ -9,6 +9,48 @@ function sample(d: MotionDetector, frame: Uint8Array, now: number) {
 }
 
 describe('card-gated motion', () => {
+  it.each([
+    { background: 248, flipped: false }, { background: 8, flipped: false },
+    { background: 248, flipped: true }, { background: 8, flipped: true },
+  ])('recognizes identical cards sliding onto a stack while printed artwork stays visible ($background, flipped $flipped)', ({ background, flipped }) => {
+    const orient = (frame: Uint8Array) => flipped ? frame.slice().reverse() : frame;
+    const card = orient(illustratedCard(background));
+    const d = new MotionDetector(100, 0.9995);
+    expect(presence.detect(card)).toBe('card');
+    sample(d, card, 0); sample(d, card, 33); expect(d.advance(133).state).toBe('ready'); d.consume();
+    for (let copy = 0; copy < 3; copy++) {
+      const now = 166 + copy * 400;
+      const path = copy === 1 ? [[12, -20], [0, 0]] : [[12, -20], [6, -10], [0, 0]];
+      for (const [index, [dx, dy]] of path.entries()) {
+        const sliding = orient(illustratedCard(background, dx, dy, true));
+        // Stacking never exposes a bare surface or hides all printed artwork.
+        expect(presence.detect(sliding)).toBe('card');
+        sample(d, sliding, now + index * 33);
+      }
+      sample(d, card, now + 99); sample(d, card, now + 132);
+      expect(d.advance(now + 232).state).toBe('ready'); d.consume();
+      for (const delay of [265, 298, 331]) expect(sample(d, card, now + delay).state).toBe('waiting');
+    }
+  });
+
+  it.each([8, 248])('keeps a stationary illustrated card locked through camera changes on background %i', background => {
+    const d = new MotionDetector(10, 0.9995), card = illustratedCard(background);
+    sample(d, card, 0); sample(d, card, 33); d.advance(43); d.consume();
+    let blurred = card;
+    for (let i = 0; i < 8; i++) blurred = softenedFrame(blurred);
+    const frames = [blurred, blurred, blurred, card, card,
+      ...Array.from({ length: 20 }, (_, phase) => sensorNoise(flickeringFrame(shiftedFrame(card, phase % 3 - 1), phase / 2), phase, 8)),
+      ...Array.from({ length: 20 }, (_, phase) => card.map(value => Math.round(255 * (value / 255) ** (1 + 0.8 * Math.sin(phase / 2))))),
+      ...Array.from({ length: 20 }, (_, phase) => card.map((value, index) => Math.min(255,
+        value + 100 * (0.5 + 0.5 * Math.sin(phase / 2))
+          * Math.exp(-((index % 160 - 80) ** 2 / 400 + (Math.floor(index / 160) - 60) ** 2 / 900))))),
+      card, card, card];
+    frames.forEach((frame, index) => {
+      sample(d, frame, 66 + index * 33);
+      expect(d.advance(76 + index * 33).state).not.toBe('ready');
+    });
+    expect(d.advance(66 + frames.length * 33).awaitingNextCard).toBe(true);
+  });
   it('does not release the duplicate guard when exposure temporarily hides printed detail for multiple frames', () => {
     const d = new MotionDetector(10, 0.9995), card = printedCard();
     sample(d, card, 0); sample(d, card, 33); d.advance(43); d.consume();

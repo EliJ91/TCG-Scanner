@@ -1,5 +1,6 @@
 import { previewWidth, type CardPresence } from './card-presence';
 import { defaults } from './types';
+import { PrintedMotionTracker } from './printed-motion';
 
 export type MotionState = 'waiting' | 'moving' | 'focusing' | 'stabilizing' | 'ready';
 export interface MotionReading {
@@ -110,6 +111,8 @@ export class MotionDetector {
   private changedFrames = 0;
   private occludedFrames = 0;
   private confirmedTransition = false;
+  private translatedFrames = 0;
+  private printedMotion = new PrintedMotionTracker();
   private movedSinceCapture = false;
   private cycle = 0;
   constructor(public stabilityMs = defaults.stabilityMs, public sensitivity = defaults.sensitivity) {}
@@ -125,6 +128,8 @@ export class MotionDetector {
     this.needsRemoval = requireRemoval;
     this.movedSinceCapture = false;
     this.confirmedTransition = false;
+    this.translatedFrames = 0;
+    this.printedMotion.reset();
     this.changedFrames = this.occludedFrames = this.emptyFrames = this.score = 0;
   }
 
@@ -141,6 +146,7 @@ export class MotionDetector {
   private remember(gray: Uint8Array) {
     if (this.captured?.length !== gray.length) this.captured = new Uint8Array(gray.length);
     this.captured!.set(gray);
+    this.printedMotion.reset();
     this.hasReference = true;
   }
 
@@ -181,6 +187,18 @@ export class MotionDetector {
       this.emptyFrames = removed ? this.emptyFrames + Number(freshFrame) : 0;
       this.occludedFrames = changedFromCapture && presence === 'uncertain' ? this.occludedFrames + Number(freshFrame) : 0;
       this.changedFrames = changedFromCapture && presence === 'card' ? this.changedFrames + Number(freshFrame) : 0;
+      if (freshFrame) {
+        const translated = presence === 'card' && changedFromCapture
+          && this.printedMotion.moved(gray, this.captured!, this.sensitivity);
+        if (translated) this.translatedFrames++;
+        else {
+          // A fast identical placement can show one displaced frame followed
+          // by its return. That is still two distinct geometric observations.
+          if (this.translatedFrames > 0 && presence === 'card' && !changedFromCapture && placementMoving) this.confirmedTransition = true;
+          this.translatedFrames = 0;
+        }
+        if (this.translatedFrames >= 2) this.confirmedTransition = true;
+      }
       if (this.emptyFrames >= 2 || this.occludedFrames >= 2) this.confirmedTransition = true;
       // A changed frame is a candidate, not a permanently latched permission.
       // Return to the photographed card cancels it unless removal/occlusion

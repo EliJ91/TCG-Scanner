@@ -54,6 +54,30 @@ export function coveredCard(frame: Uint8Array) {
   return result;
 }
 
+/** A light card with an illustration and sparse printed text, anchored to the
+ * card rather than to screen coordinates so translations preserve identity. */
+export function illustratedCard(background = 248, dx = 0, dy = 0, stack = false): Uint8Array {
+  const frame = stack ? illustratedCard(background) : emptyFrame(background);
+  for (let y = 0; y < 80; y++) {
+    for (let x = 0; x < 58; x++) {
+      const px = 51 + dx + x, py = 20 + dy + y;
+      if (px < 0 || px >= previewWidth || py < 0 || py >= previewHeight) continue;
+      let value = 244;
+      if (x < 2 || x >= 56 || y < 2 || y >= 78) value = 239;
+      if (x >= 5 && x < 53 && y >= 12 && y < 47) {
+        value = 155 + Math.round(30 * Math.sin(x / 6) + 25 * Math.cos(y / 5));
+        if ((x - 28) ** 2 / 180 + (y - 31) ** 2 / 100 < 1) value = 65;
+        if (x > 28 && x < 37 && y > 26 && y < 34) value = 220;
+        if (x > 34 && x < 38 && y > 33 && y < 40) value = 40;
+      }
+      if ((y >= 5 && y <= 7 && x >= 6 && x < 34)
+        || ([54, 55, 62, 63, 70].includes(y) && x >= 6 && x < 48 && x % 9 < 6)) value = 45;
+      frame[py * previewWidth + px] = value;
+    }
+  }
+  return frame;
+}
+
 /** Independent, clipped camera noise on an otherwise unchanged scene. */
 export function sensorNoise(frame: Uint8Array, seed: number, amplitude = 8) {
   return frame.map(value => {

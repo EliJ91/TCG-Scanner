@@ -8,7 +8,7 @@ import * as exportTools from '../src/core/export';
 import { cacheBatchName, cachedBatchName } from '../src/core/preferences';
 import { defaults, photoTimestamp, type Settings } from '../src/core/types';
 import { CardPresenceDetector, previewHeight, previewWidth } from '../src/core/card-presence';
-import { coveredCard, emptyFrame, flickeringFrame, lowContrastCard, noisySurface, obstructedFrame, printedCard, sensorNoise, shadowedSurface, shiftedFrame, softenedFrame } from './card-frame';
+import { coveredCard, emptyFrame, flickeringFrame, illustratedCard, lowContrastCard, noisySurface, obstructedFrame, printedCard, sensorNoise, shadowedSurface, shiftedFrame, softenedFrame } from './card-frame';
 
 const mocks = vi.hoisted(() => ({
   load: vi.fn(), settings: vi.fn(), saveBatch: vi.fn(), create: vi.fn(), rename: vi.fn(),
@@ -708,6 +708,30 @@ describe('manual capture, continuous errors, and batch naming', () => {
     expect(mocks.capture).toHaveBeenCalledTimes(4);
     expect(mocks.accept).toHaveBeenCalledTimes(1);
     expect(container.querySelector('.taken-count')?.textContent).toBe('4 taken');
+    await act(async () => finishSaving());
+    expect(mocks.accept.mock.calls.map(([scan]) => scan.ordinal)).toEqual([0, 1, 2, 3]);
+  });
+  it.each([
+    { background: 248, flipped: false }, { background: 8, flipped: false },
+    { background: 248, flipped: true }, { background: 8, flipped: true },
+  ])('captures illustrated identical cards stacked without exposing an empty surface ($background, flipped $flipped)', async ({ background, flipped }) => {
+    let finishSaving!: () => void;
+    mocks.accept.mockImplementationOnce(() => new Promise<void>(resolve => { finishSaving = resolve; }));
+    const card = illustratedCard(background);
+    const { tick } = await startAutoPreview(100, emptyFrame(background), flipped, { settings: { sensitivity: 0.9995 }, videoFrames: true });
+    await tick(0, emptyFrame(background)); await tick(33, emptyFrame(background));
+    await tick(33, card); await tick(33, card); await tick(33, card); await tick(100);
+    expect(mocks.capture).toHaveBeenCalledTimes(1);
+    for (let copy = 0; copy < 3; copy++) {
+      await tick(33, illustratedCard(background, 12, -20, true));
+      if (copy !== 1) await tick(33, illustratedCard(background, 6, -10, true));
+      await tick(33, card); await tick(33, card); await tick(33, card); await tick(100);
+      expect(mocks.capture).toHaveBeenCalledTimes(copy + 2);
+    }
+    for (let i = 0; i < 8; i++) await tick(33, card);
+    expect(mocks.capture).toHaveBeenCalledTimes(4);
+    expect(container.querySelector('.taken-count')?.textContent).toBe('4 taken');
+    expect(container.querySelector('.scan-count')?.textContent).toBe('0 / 50');
     await act(async () => finishSaving());
     expect(mocks.accept.mock.calls.map(([scan]) => scan.ordinal)).toEqual([0, 1, 2, 3]);
   });
