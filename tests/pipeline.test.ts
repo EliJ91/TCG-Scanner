@@ -83,6 +83,29 @@ it('counts the actual shutter once before encoding finishes, independently of re
   expect(pipeline.takenCount).toBe(1);
 });
 
+it('subtracts deleted gallery photos from the taken count and keeps that value after reload', async () => {
+  await setup(4);
+  await pipeline.capture(photo); await pipeline.capture(photo); await pipeline.capture(photo);
+  await vi.waitFor(() => expect(pipeline.count).toBe(3));
+  pipeline.pause();
+  await storage.saveBatch({ ...batch, takenCount: pipeline.totalTakenCount, nextOrdinal: pipeline.nextOrdinal });
+  const saved = await storage.load();
+  await storage.deleteScans(saved.scans.slice(0, 2).map(scan => scan.id));
+  pipeline.removeStored(2);
+  expect(pipeline.takenCount).toBe(1);
+  expect(pipeline.count).toBe(1);
+  expect(pipeline.nextOrdinal).toBe(3);
+  // A pre-deletion metadata write must never restore deleted photos to the count.
+  await storage.saveBatch({ ...batch, takenCount: 3, deletedCount: 0, nextOrdinal: 3 });
+  const restored = await storage.load();
+  pipeline.dispose();
+  pipeline = new CapturePipeline(restored.batch!, restored.scans.length, { changed: vi.fn(), saved: vi.fn(), storageIssue: vi.fn() });
+  expect(pipeline.takenCount).toBe(1);
+  pipeline.start(); await pipeline.capture(photo);
+  expect(pipeline.takenCount).toBe(2);
+  await vi.waitFor(() => expect(pipeline.pending).toBe(0));
+});
+
 it('keeps the taken count when an already-copied frame fails to encode', async () => {
   await setup(2);
   await expect(pipeline.capture(async frameTaken => { frameTaken(); throw new Error('Encoding failed'); })).rejects.toThrow('Encoding failed');

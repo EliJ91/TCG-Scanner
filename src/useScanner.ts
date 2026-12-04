@@ -149,8 +149,8 @@ export function useScanner() {
         }
         const current = batchRef.current!;
         const status = pipeline.complete ? 'complete' : pipeline.running ? 'scanning' : 'paused';
-        if (current.nextOrdinal === pipeline.nextOrdinal && current.status === status && current.takenCount === pipeline.takenCount) return;
-        const updated: Batch = { ...current, nextOrdinal: pipeline.nextOrdinal, takenCount: pipeline.takenCount, status };
+        if (current.nextOrdinal === pipeline.nextOrdinal && current.status === status && current.takenCount === pipeline.totalTakenCount && current.deletedCount === pipeline.deletedCount) return;
+        const updated: Batch = { ...current, nextOrdinal: pipeline.nextOrdinal, takenCount: pipeline.totalTakenCount, deletedCount: pipeline.deletedCount, status };
         batchRef.current = updated;
         setBatch(updated);
         void storage.saveBatch(updated).catch(() => setError('Batch details could not be saved.'));

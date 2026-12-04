@@ -29,6 +29,7 @@ Record phone model, OS, browser version, camera resolution, lighting, stability 
 - [ ] Switch Auto/Manual while active. Keep the same preview and batch, with no extra stationary duplicate.
 - [ ] Slide in a card and hold still. Check for one ding and one JPEG with the same framing as the preview.
 - [ ] Leave it stationary for 30 seconds: no duplicate scans.
+- [ ] Set Ignore small movements to 95. Leave a scanned card still on white and black surfaces in low light with slight camera vibration: no repeated photos. Try an empty surface too. A clear new placement must still scan, including identical artwork; lower tolerance if a subtle placement is deliberately being ignored.
 - [ ] Remove a scanned card, leave the bare surface visible longer than the photo delay, then place another card. Confirm the empty surface is never photographed and the replacement scans after it settles.
 - [ ] Stack successive cards, then switch between stacking and removal within the same batch at movement tolerance 90. Confirm one photo per settled placement and no repeated stationary photo. Repeat after loading an older browser preference with Card Slinger turned off; both methods must still work.
 - [ ] Remove the card and leave the bare surface visible for at least two camera frames. Check that Auto waits for the next card to settle. Repeat with Flip Interface on and a light shadow on the surface.
@@ -47,7 +48,7 @@ Record phone model, OS, browser version, camera resolution, lighting, stability 
 - [ ] Force the final image to fail. Batch remains incomplete; no completion alarm until the valid replacement fills its slot.
 - [ ] Feed one card per second and compare the physical count with the saved photos.
 - [ ] Slow a storage write and capture at least 25 photos in both Auto and Manual. Confirm capture continues beyond eight queued photos, the Taken counter increments at each shutter, the gallery count advances only as saves finish, and queued JPEGs save in order. At the batch target, further shots stop and the batch sound plays immediately.
-- [ ] Confirm Taken appears to the left of the saved-image/gallery count. Pause and finish saving, then reload: Taken must remain accurate. Delete a saved photo: the saved count decreases while Taken stays unchanged. Start a fresh batch: both counts reset. A failure before copying a frame must not increase Taken; an encoding failure after the shutter must.
+- [ ] Confirm Taken appears to the left of the saved-image/gallery count. Pause and finish saving, then reload: Taken must remain accurate. Delete one photo, then several selected photos: both counts decrease by the number deleted. Reload and confirm both remain reduced. A cancelled or failed deletion must leave both counts unchanged. Start a fresh batch: both counts reset. A failure before copying a frame must not increase Taken; an encoding failure after the shutter must.
 
 - [ ] Pause while saving. Confirm that the save finishes and new capture waits for Resume.
 - [ ] Resume over the same stationary card: no duplicate. Explicit capture is available if needed.

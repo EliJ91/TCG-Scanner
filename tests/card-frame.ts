@@ -39,7 +39,9 @@ export function printedCard(seed = 0, background = 248, border = 241, bounds = {
   for (let y = Math.max(0, top); y < Math.min(previewHeight, bottom); y++) {
     for (let x = Math.max(0, left); x < Math.min(previewWidth, right); x++) {
       const artwork = x >= left + 3 && x < right - 3 && y >= top + 4 && y < bottom - 4;
-      frame[y * previewWidth + x] = artwork ? 25 + (x * 23 + y * 17 + seed * 37) % 163 : border;
+      // Different seeds change the printed structure, rather than only shifting
+      // the phase of the same pattern (which is indistinguishable from wobble).
+      frame[y * previewWidth + x] = artwork ? 25 + (x * (23 + seed * 7) + y * (17 + seed * 11) + seed * 37) % 163 : border;
     }
   }
   return frame;
@@ -48,8 +50,24 @@ export function printedCard(seed = 0, background = 248, border = 241, bounds = {
 /** A hand/card passing over part of the artwork before an identical card settles. */
 export function coveredCard(frame: Uint8Array) {
   const result = frame.slice();
-  for (let y = 40; y < 75; y++) result.fill(145, y * previewWidth + 55, y * previewWidth + 75);
+  for (let y = 30; y < 90; y++) result.fill(145, y * previewWidth + 45, y * previewWidth + 115);
   return result;
+}
+
+/** Independent, clipped camera noise on an otherwise unchanged scene. */
+export function sensorNoise(frame: Uint8Array, seed: number, amplitude = 8) {
+  return frame.map(value => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.max(0, Math.min(255, value + seed % (amplitude * 2 + 1) - amplitude));
+  });
+}
+
+export function shiftedFrame(frame: Uint8Array, dx: number, dy = 0) {
+  return frame.map((_, index) => {
+    const x = Math.max(0, Math.min(previewWidth - 1, index % previewWidth + dx));
+    const y = Math.max(0, Math.min(previewHeight - 1, Math.floor(index / previewWidth) + dy));
+    return frame[y * previewWidth + x];
+  });
 }
 
 export function lowContrastCard(background: number, seed = 0) {

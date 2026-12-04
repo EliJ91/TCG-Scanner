@@ -15,9 +15,11 @@ export class CapturePipeline {
   private saveError = '';
   private disposed = false;
   private shotsTaken: number;
+  private deletedPhotos: number;
 
   constructor(private batch: Batch, count: number, private events: Events) {
-    this.shotsTaken = Math.max(count, Number.isSafeInteger(batch.takenCount) && batch.takenCount! >= 0 ? batch.takenCount! : batch.nextOrdinal);
+    this.deletedPhotos = Number.isSafeInteger(batch.deletedCount) && batch.deletedCount! >= 0 ? batch.deletedCount! : 0;
+    this.shotsTaken = Math.max(count + this.deletedPhotos, Number.isSafeInteger(batch.takenCount) && batch.takenCount! >= 0 ? batch.takenCount! : batch.nextOrdinal);
     // Only the batch target limits reservations; a slow encoder/write must not
     // impose a separate queue-length stop on subsequent shutters.
     this.controller = new BatchController<Scan>(batch.target, count, batch.nextOrdinal, Infinity,
@@ -44,7 +46,9 @@ export class CapturePipeline {
 
   get count() { return this.controller.count; }
   get capturedCount() { return this.controller.capturedCount; }
-  get takenCount() { return this.shotsTaken; }
+  get takenCount() { return Math.max(0, this.shotsTaken - this.deletedPhotos); }
+  get totalTakenCount() { return this.shotsTaken; }
+  get deletedCount() { return this.deletedPhotos; }
   get pending() { return this.controller.pending; }
   get nextOrdinal() { return this.controller.nextOrdinal; }
   get complete() { return this.controller.complete; }
@@ -58,7 +62,10 @@ export class CapturePipeline {
   start() { this.controller.start(); }
   pause() { this.controller.pause(); }
   resize(target: number) { this.controller.resize(target); }
-  removeStored(count: number) { this.controller.removeStored(count); }
+  removeStored(count: number) {
+    this.deletedPhotos += Math.max(0, Math.min(count, this.count));
+    this.controller.removeStored(count);
+  }
   dispose() { this.disposed = true; }
 
   async capture(snapshot: (frameTaken: () => void) => Promise<Snapshot>) {

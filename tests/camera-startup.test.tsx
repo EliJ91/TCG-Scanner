@@ -8,7 +8,7 @@ import * as exportTools from '../src/core/export';
 import { cacheBatchName, cachedBatchName } from '../src/core/preferences';
 import { defaults, photoTimestamp, type Settings } from '../src/core/types';
 import { CardPresenceDetector, previewHeight, previewWidth } from '../src/core/card-presence';
-import { coveredCard, emptyFrame, flickeringFrame, lowContrastCard, noisySurface, obstructedFrame, printedCard, shadowedSurface, softenedFrame } from './card-frame';
+import { coveredCard, emptyFrame, flickeringFrame, lowContrastCard, noisySurface, obstructedFrame, printedCard, sensorNoise, shadowedSurface, shiftedFrame, softenedFrame } from './card-frame';
 
 const mocks = vi.hoisted(() => ({
   load: vi.fn(), settings: vi.fn(), saveBatch: vi.fn(), create: vi.fn(), rename: vi.fn(),
@@ -695,6 +695,7 @@ describe('manual capture, continuous errors, and batch naming', () => {
     expect(mocks.capture).toHaveBeenCalledTimes(2);
     await tick(33, empty);
     expect(mocks.capture).toHaveBeenCalledTimes(2);
+    await tick(33, empty);
     await settle(first);
     expect(mocks.capture).toHaveBeenCalledTimes(3);
 
@@ -718,6 +719,32 @@ describe('manual capture, continuous errors, and batch naming', () => {
     await tick(33, card); await tick(33, card); await tick(33, card); await tick(100);
     expect(mocks.capture).toHaveBeenCalledOnce();
     await tick(300, card);
+    expect(mocks.capture).toHaveBeenCalledOnce();
+  });
+  it.each([8, 248])('does not repeatedly scan a noisy stationary card at ignore 95 on background %i', async background => {
+    const card = printedCard(0, background, background), first = sensorNoise(card, 1);
+    const { tick } = await startAutoPreview(100, first, false, { settings: { sensitivity: 0.9995 }, videoFrames: true });
+    await tick(); await tick(33, first); await tick(100);
+    expect(mocks.capture).toHaveBeenCalledOnce();
+    for (let frame = 2; frame < 50; frame++) {
+      await tick(33, sensorNoise(shiftedFrame(card, frame % 3 - 1), frame, frame % 2 ? 8 : 16));
+    }
+    await tick(33, card); await tick(33, card); await tick(33, card); await tick(200, card);
+    expect(mocks.capture).toHaveBeenCalledOnce();
+    await tick(33, coveredCard(card));
+    await tick(33, card); await tick(33, card); await tick(33, card); await tick(100);
+    expect(mocks.capture).toHaveBeenCalledTimes(2);
+  });
+  it.each([8, 248])('does not photograph camera noise on the empty background at ignore 95 (%i)', async background => {
+    const empty = emptyFrame(background);
+    const { tick } = await startAutoPreview(100, empty, false, { settings: { sensitivity: 0.9995 }, videoFrames: true });
+    await tick(0, empty); await tick(33, empty);
+    for (let frame = 1; frame <= 60; frame++) await tick(33, sensorNoise(empty, frame, frame % 2 ? 8 : 16));
+    await tick(33, empty); await tick(33, empty); await tick(200, empty);
+    expect(mocks.capture).not.toHaveBeenCalled();
+    expect(container.querySelector('.taken-count')?.textContent).toBe('0 taken');
+    const card = printedCard(0, background, background);
+    await tick(33, card); await tick(33, card); await tick(33, card); await tick(100);
     expect(mocks.capture).toHaveBeenCalledOnce();
   });
   it('continues manual capture beyond eight queued photos and shows taken separately from saved', async () => {
@@ -883,12 +910,12 @@ describe('manual capture, continuous errors, and batch naming', () => {
     expect(mocks.deleteScans).toHaveBeenCalledOnce();
     expect(mocks.deleteScans.mock.calls[0][0]).toHaveLength(menu ? 2 : 1);
     expect(container.querySelector('.scan-count')?.textContent).toBe(menu ? '0 / 50' : '1 / 50');
-    expect(container.querySelector('.taken-count')?.getAttribute('aria-label')).toBe('2 photos taken');
+    expect(container.querySelector('.taken-count')?.getAttribute('aria-label')).toBe(menu ? '0 photos taken' : '1 photo taken');
     await act(async () => container.querySelector<HTMLButtonElement>('dialog[open] [aria-label="Close dialog"]')!.click());
     await click('Take photo');
     expect(mocks.capture).toHaveBeenCalledTimes(3);
     expect(container.querySelector('.scan-count')?.textContent).toBe(menu ? '1 / 50' : '2 / 50');
-    expect(container.querySelector('.taken-count')?.getAttribute('aria-label')).toBe('3 photos taken');
+    expect(container.querySelector('.taken-count')?.getAttribute('aria-label')).toBe(menu ? '1 photo taken' : '2 photos taken');
   });
   it('shows newest photos first in the gallery and viewer while exporting in capture order', async () => {
     localStorage.setItem('cardslinger-settings', JSON.stringify({ ...defaults, galleryNewestFirst: true }));
@@ -1052,11 +1079,13 @@ describe('manual capture, continuous errors, and batch naming', () => {
     await click('Delete 2 photos');
     expect(container.querySelector('dialog [role="alert"]')?.textContent).toBe('Storage temporarily unavailable.');
     expect(container.querySelectorAll('.scan-tile')).toHaveLength(3);
+    expect(container.querySelector('.taken-count')?.textContent).toBe('3 taken');
     await click('Delete 2 photos');
     expect(mocks.deleteScans).toHaveBeenLastCalledWith(['photo-0', 'photo-2']);
     expect(container.querySelectorAll('.scan-tile')).toHaveLength(1);
     expect(container.querySelector('.scan-name')?.textContent).toBe(photoTimestamp(scans[1].capturedAt));
     expect(container.querySelector('.scan-count')?.textContent).toBe('1 / 3');
+    expect(container.querySelector('.taken-count')?.textContent).toBe('1 taken');
     expect(mocks.saveBatch).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'paused', nextOrdinal: 3 }));
     expect(container.textContent).toContain('Scanning paused');
   });

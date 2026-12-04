@@ -8,41 +8,68 @@ export interface MotionReading {
   awaitingPlacement?: boolean;
 }
 
-/** Compare local structure, independently of surface color and exposure/gain.
- * Short horizontal strips also cancel rolling-light bands. A correlated blur
- * does not count as placement, and no buffers are allocated while comparing.
- */
-function placementChanged(gray: Uint8Array, reference: Uint8Array) {
-  const strip = previewWidth / 4, minimum = Math.ceil(gray.length * 0.008);
+function block(gray: Uint8Array, x: number, y: number) {
+  const index = y * previewWidth + x;
+  return (gray[index] + gray[index + 1] + gray[index + previewWidth] + gray[index + previewWidth + 1]) / 4;
+}
+
+/** Average neighboring pixels before normalizing: otherwise noise on a plain
+ * surface is amplified to the same strength as genuine printed structure. */
+function placementDifference(gray: Uint8Array, reference: Uint8Array, tolerance: number, dx = 0, dy = 0) {
+  const minimum = Math.ceil(gray.length / 4 * (0.008 + tolerance * 0.012));
+  const minimumDetail = (4 + tolerance * 4) ** 2;
+  const minimumDifference = 3 + tolerance * 5;
   let changed = 0, changedRows = 0, lastChangedRow = -1;
-  for (let start = 0; start < gray.length; start += strip) {
-    let sum = 0, referenceSum = 0, squares = 0, referenceSquares = 0, cross = 0;
-    for (let i = start; i < start + strip; i++) {
-      const value = gray[i], before = reference[i];
-      sum += value; referenceSum += before;
-      squares += value * value; referenceSquares += before * before; cross += value * before;
+  for (let y = 2; y < gray.length / previewWidth - 3; y += 2) {
+    for (let left = 2; left < previewWidth - 3; left += previewWidth / 4) {
+      const right = Math.min(left + previewWidth / 4, previewWidth - 2), samples = (right - left) / 2;
+      let sum = 0, referenceSum = 0, squares = 0, referenceSquares = 0, cross = 0;
+      for (let x = left; x < right; x += 2) {
+        const value = block(gray, x, y), before = block(reference, x + dx, y + dy);
+        sum += value; referenceSum += before;
+        squares += value * value; referenceSquares += before * before; cross += value * before;
+      }
+      const variance = Math.max(0, squares - sum * sum / samples);
+      const referenceVariance = Math.max(0, referenceSquares - referenceSum * referenceSum / samples);
+      if (Math.max(variance, referenceVariance) < samples * minimumDetail) continue;
+      const correlation = (cross - sum * referenceSum / samples) / Math.sqrt(variance * referenceVariance);
+      if (correlation >= 0.9) continue;
+      const scale = Math.max(4, Math.sqrt(variance / samples));
+      const referenceScale = Math.max(4, Math.sqrt(referenceVariance / samples));
+      for (let x = left; x < right; x += 2) {
+        const difference = Math.abs((block(gray, x, y) - sum / samples) / scale
+          - (block(reference, x + dx, y + dy) - referenceSum / samples) / referenceScale);
+        if (difference <= 0.8 || difference * Math.min(scale, referenceScale) <= minimumDifference) continue;
+        changed++;
+        if (y !== lastChangedRow) { changedRows++; lastChangedRow = y; }
+      }
+      if (changed >= minimum && changedRows >= 3) return true;
     }
-    const variance = Math.max(0, squares - sum * sum / strip);
-    const referenceVariance = Math.max(0, referenceSquares - referenceSum * referenceSum / strip);
-    if (variance + referenceVariance < strip * 16) continue;
-    const correlation = (cross - sum * referenceSum / strip) / Math.sqrt(variance * referenceVariance);
-    if (correlation >= 0.9) continue;
-    const scale = Math.max(4, Math.sqrt(variance / strip));
-    const referenceScale = Math.max(4, Math.sqrt(referenceVariance / strip));
-    for (let i = start; i < start + strip; i++) {
-      if (Math.abs((gray[i] - sum / strip) / scale - (reference[i] - referenceSum / strip) / referenceScale) <= 0.8) continue;
-      changed++;
-      const row = Math.floor(i / previewWidth);
-      if (row !== lastChangedRow) { changedRows++; lastChangedRow = row; }
-    }
-    if (changed >= minimum && changedRows >= 3) return true;
   }
   return false;
 }
 
+function placementChanged(gray: Uint8Array, reference: Uint8Array, sensitivity: number) {
+  const tolerance = Math.max(0, Math.min(1, (sensitivity - 0.99) / 0.01));
+  if (!placementDifference(gray, reference, tolerance)) return false;
+  // A small camera/card wobble is not a new placement. Check alignment only
+  // after finding a candidate; still frames keep the inexpensive first pass.
+  const jitter = tolerance >= 0.9 ? 2 : tolerance >= 0.5 ? 1 : 0;
+  for (const dy of smallOffsets) {
+    if (Math.abs(dy) > jitter) continue;
+    for (const dx of smallOffsets) {
+      if (Math.abs(dx) > jitter) continue;
+      if ((dx || dy) && !placementDifference(gray, reference, tolerance, dx, dy)) return false;
+    }
+  }
+  return true;
+}
+const smallOffsets = [0, -1, 1, -2, 2];
+
 /** One quiet interval per placement, rearmed by removal or a new card on top. */
 export class MotionDetector {
   private previous?: Uint8Array;
+  private previousPresence?: CardPresence;
   private captured?: Uint8Array;
   private hasReference = false;
   private noise = 2;
@@ -61,6 +88,7 @@ export class MotionDetector {
 
   reset(requireRemoval = this.needsRemoval) {
     this.previous = undefined;
+    this.previousPresence = undefined;
     this.hasReference = false;
     this.state = 'waiting';
     this.stableStart = this.lastTime = null;
@@ -71,10 +99,11 @@ export class MotionDetector {
 
   consume() {
     this.cycle++;
-    const { previous, lastTime } = this;
+    const { previous, previousPresence, lastTime } = this;
     this.reset(true);
     // Compare the next frame to the one just captured, even during JPEG encoding.
     this.previous = previous;
+    this.previousPresence = previousPresence;
     this.lastTime = lastTime;
     if (previous) this.remember(previous);
   }
@@ -90,11 +119,16 @@ export class MotionDetector {
     const previous = this.previous;
     this.lastTime = now;
     this.score = 0;
-    // The stillness preference must not disable detection of the next physical
-    // placement. Compare to the shutter frame too, so slow changes accumulate.
-    const placementMoving = !!previous && this.needsRemoval && placementChanged(gray, previous);
-    const newPlacement = this.awaitingNextCard && (placementMoving
-      || (this.hasReference && placementChanged(gray, this.captured!)));
+    // Keep local placements detectable while respecting the user's tolerance
+    // for noise/jitter. The shutter reference also accumulates slow movement.
+    const placementMoving = !!previous && this.needsRemoval && placementChanged(gray, previous, this.sensitivity);
+    // One transient loss of detail must not release the duplicate guard.
+    // Removal is confirmed below by two empty frames; a changed card may also
+    // qualify directly against the shutter reference.
+    const newPlacement = this.awaitingNextCard && presence !== 'empty'
+      && ((placementMoving && this.previousPresence !== 'empty')
+        || (this.hasReference && placementChanged(gray, this.captured!, this.sensitivity)));
+    this.previousPresence = presence;
     if (previous) {
       // Remove a uniform exposure shift before counting changed pixels.
       let shift = 0;

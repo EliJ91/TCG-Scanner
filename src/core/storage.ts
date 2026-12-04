@@ -60,7 +60,7 @@ export const storage = {
     const d = await db();
     const tx = d.transaction(['preferences', 'batches'], 'readwrite');
     const number = Number(await tx.objectStore('preferences').get('number') ?? 0) + 1;
-    const batch: Batch = { id: crypto.randomUUID(), target, number, name: name?.trim() || defaultBatchName(number), createdAt: Date.now(), status: 'paused', nextOrdinal: 0, takenCount: 0 };
+    const batch: Batch = { id: crypto.randomUUID(), target, number, name: name?.trim() || defaultBatchName(number), createdAt: Date.now(), status: 'paused', nextOrdinal: 0, takenCount: 0, deletedCount: 0 };
     await tx.objectStore('batches').put(batch);
     await tx.objectStore('preferences').put(batch.id, 'active');
     await tx.objectStore('preferences').put(number, 'number');
@@ -73,6 +73,7 @@ export const storage = {
       status: current.target === batch.target ? batch.status : current.status,
       nextOrdinal: Math.max(current.nextOrdinal, batch.nextOrdinal),
       takenCount: Math.max(current.takenCount ?? 0, batch.takenCount ?? 0),
+      deletedCount: Math.max(current.deletedCount ?? 0, batch.deletedCount ?? 0),
     });
     await tx.done;
   },
@@ -112,8 +113,24 @@ export const storage = {
   },
   async deleteScans(ids: readonly string[]) {
     const d = await db();
-    const tx = d.transaction('scans', 'readwrite');
-    await Promise.all([...ids.map(id => tx.store.delete(id)), tx.done]);
+    // The images and counter change together, including across a page reload.
+    const tx = d.transaction(['scans', 'batches'], 'readwrite');
+    const scans = tx.objectStore('scans'), batches = tx.objectStore('batches');
+    const removed = new Map<string, number>();
+    for (const id of new Set(ids)) {
+      const scan = await scans.get(id);
+      if (!scan) continue;
+      await scans.delete(id);
+      removed.set(scan.batchId, (removed.get(scan.batchId) ?? 0) + 1);
+    }
+    for (const [id, count] of removed) {
+      const batch = await batches.get(id);
+      if (!batch) continue;
+      const deletedCount = (batch.deletedCount ?? 0) + count;
+      const savedCount = await scans.index('by-batch').count(id);
+      await batches.put({ ...batch, deletedCount, takenCount: Math.max(batch.takenCount ?? batch.nextOrdinal, savedCount + deletedCount) });
+    }
+    await tx.done;
   },
   async deleteAttempt(id: string) {
     const d = await db(); const tx = d.transaction(['attempts','captureInfo'],'readwrite');

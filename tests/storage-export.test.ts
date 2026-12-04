@@ -41,14 +41,18 @@ describe('storage, recovery, filenames, ZIP', () => {
     expect(archiveFilename('..', 1)).toBe('Batch#001.zip');
     expect(archiveFilename('CON', 1)).toBe('_CON.zip');
   });
-  it('persists the taken total independently of saved/deleted images and protects it from stale writes',async()=>{
+  it('persists gallery deletions atomically and protects the net taken count from stale writes',async()=>{
     const batch=await storage.create(20);
     expect(batch.takenCount).toBe(0);
     await storage.saveBatch({...batch,nextOrdinal:12,takenCount:12});
     await storage.saveBatch({...batch,nextOrdinal:1,takenCount:1});
-    const photo=scan(batch.id,0); await storage.accept(photo); await storage.deleteScans([photo.id]);
+    const photo=scan(batch.id,0); await storage.accept(photo); await storage.deleteScans([photo.id,photo.id,'missing']);
+    await storage.deleteScans([photo.id]);
+    await storage.saveBatch({...batch,takenCount:12,deletedCount:0});
     const restored=await storage.load();
     expect(restored.batch?.takenCount).toBe(12);
+    expect(restored.batch?.deletedCount).toBe(1);
+    expect(restored.batch!.takenCount! - restored.batch!.deletedCount!).toBe(11);
     expect(restored.scans).toHaveLength(0);
     await storage.clear(batch.id);
   });

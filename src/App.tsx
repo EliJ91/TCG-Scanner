@@ -586,7 +586,7 @@ export default function App() {
         <button type="button" className="button outline image-adjustment-trigger" disabled={!s.loaded} onClick={() => { if (busy) s.pause(); setShowImageAdjustments(true); }}>Image Adjustments</button>
         {busy && <div className="settings-pause-note"><p>Pause scanning to change these settings.</p><button className="button outline" onClick={s.pause}><Pause size={16} />Pause scanning</button></div>}
         <h3><Focus size={16} /> Photos</h3>
-        <Setting label="Ignore small movements" value={`${movementTolerance} / 100`} hint="Fine-tune Auto movement tolerance from 99% at 0 to 100% at 100. Higher values ignore more movement.">
+        <Setting label="Ignore small movements" value={`${movementTolerance} / 100`} hint="Higher values ignore more camera noise and small movements. Lower it if new cards are missed.">
           <div className="range-with-labels">
             <button type="button" className="icon-button movement-step" aria-label="Ignore less movement" disabled={busy || movementTolerance === 0} onClick={() => setMovementTolerance(movementTolerance - 1)}><Minus size={18} aria-hidden="true" /></button>
             <input aria-label="Ignore small movements" aria-valuetext={`${movementTolerance} out of 100`} disabled={busy} type="range" min="0" max="100" step="1" value={movementTolerance} onChange={event => setMovementTolerance(event.currentTarget.valueAsNumber)} />
