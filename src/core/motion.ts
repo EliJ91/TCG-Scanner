@@ -6,6 +6,7 @@ export interface MotionReading {
   score: number; noise: number; stability: number; state: MotionState;
   awaitingNextCard: boolean; cycle: number;
   awaitingPlacement?: boolean;
+  placementPending?: boolean;
 }
 
 function block(gray: Uint8Array, x: number, y: number) {
@@ -66,10 +67,37 @@ function placementChanged(gray: Uint8Array, reference: Uint8Array, sensitivity: 
 }
 const smallOffsets = [0, -1, 1, -2, 2];
 
+/** Coarse scene correlation survives blur and very low exposure. Losing the
+ * presence heuristic must not be mistaken for physically removing the card. */
+function stillShowsCapturedScene(gray: Uint8Array, reference: Uint8Array) {
+  let sum = 0, referenceSum = 0, squares = 0, referenceSquares = 0, cross = 0, count = 0;
+  const height = gray.length / previewWidth;
+  for (let top = 0; top < height; top += 8) {
+    for (let left = 0; left < previewWidth; left += 8) {
+      let value = 0, before = 0;
+      for (let y = top; y < top + 8; y++) {
+        for (let x = left; x < left + 8; x++) {
+          const index = y * previewWidth + x;
+          value += gray[index]; before += reference[index];
+        }
+      }
+      value /= 64; before /= 64;
+      sum += value; referenceSum += before;
+      squares += value * value; referenceSquares += before * before; cross += value * before;
+      count++;
+    }
+  }
+  const variance = Math.max(0, squares - sum * sum / count);
+  const referenceVariance = Math.max(0, referenceSquares - referenceSum * referenceSum / count);
+  // An ambiguous reference cannot prove removal; keep the duplicate guard.
+  if (referenceVariance < count) return true;
+  if (variance < count * 0.01) return false;
+  return Math.abs((cross - sum * referenceSum / count) / Math.sqrt(variance * referenceVariance)) >= 0.85;
+}
+
 /** One quiet interval per placement, rearmed by removal or a new card on top. */
 export class MotionDetector {
   private previous?: Uint8Array;
-  private previousPresence?: CardPresence;
   private captured?: Uint8Array;
   private hasReference = false;
   private noise = 2;
@@ -79,6 +107,9 @@ export class MotionDetector {
   private lastTime: number | null = null;
   private needsRemoval = false;
   private emptyFrames = 0;
+  private changedFrames = 0;
+  private occludedFrames = 0;
+  private confirmedTransition = false;
   private movedSinceCapture = false;
   private cycle = 0;
   constructor(public stabilityMs = defaults.stabilityMs, public sensitivity = defaults.sensitivity) {}
@@ -88,22 +119,21 @@ export class MotionDetector {
 
   reset(requireRemoval = this.needsRemoval) {
     this.previous = undefined;
-    this.previousPresence = undefined;
     this.hasReference = false;
     this.state = 'waiting';
     this.stableStart = this.lastTime = null;
     this.needsRemoval = requireRemoval;
     this.movedSinceCapture = false;
-    this.emptyFrames = this.score = 0;
+    this.confirmedTransition = false;
+    this.changedFrames = this.occludedFrames = this.emptyFrames = this.score = 0;
   }
 
   consume() {
     this.cycle++;
-    const { previous, previousPresence, lastTime } = this;
+    const { previous, lastTime } = this;
     this.reset(true);
     // Compare the next frame to the one just captured, even during JPEG encoding.
     this.previous = previous;
-    this.previousPresence = previousPresence;
     this.lastTime = lastTime;
     if (previous) this.remember(previous);
   }
@@ -114,7 +144,7 @@ export class MotionDetector {
     this.hasReference = true;
   }
 
-  update(gray: Uint8Array, now: number, presence: CardPresence, focused = true): MotionReading {
+  update(gray: Uint8Array, now: number, presence: CardPresence, focused = true, freshFrame = true): MotionReading {
     if (this.lastTime !== null && now - this.lastTime > 650) this.reset();
     const previous = this.previous;
     this.lastTime = now;
@@ -122,13 +152,8 @@ export class MotionDetector {
     // Keep local placements detectable while respecting the user's tolerance
     // for noise/jitter. The shutter reference also accumulates slow movement.
     const placementMoving = !!previous && this.needsRemoval && placementChanged(gray, previous, this.sensitivity);
-    // One transient loss of detail must not release the duplicate guard.
-    // Removal is confirmed below by two empty frames; a changed card may also
-    // qualify directly against the shutter reference.
-    const newPlacement = this.awaitingNextCard && presence !== 'empty'
-      && ((placementMoving && this.previousPresence !== 'empty')
-        || (this.hasReference && placementChanged(gray, this.captured!, this.sensitivity)));
-    this.previousPresence = presence;
+    const changedFromCapture = this.needsRemoval && this.hasReference
+      && placementChanged(gray, this.captured!, this.sensitivity);
     if (previous) {
       // Remove a uniform exposure shift before counting changed pixels.
       let shift = 0;
@@ -149,9 +174,18 @@ export class MotionDetector {
     const moving = (this.sensitivity < 1 && this.score > this.sensitivity) || placementMoving;
     if (this.needsRemoval) {
       if (!this.hasReference) this.remember(gray);
-      this.emptyFrames = presence === 'empty' ? this.emptyFrames + 1 : 0;
-      if (this.emptyFrames >= 2) this.needsRemoval = false;
-      if (newPlacement) this.movedSinceCapture = true;
+      // Presence alone cannot prove removal: focus or exposure can temporarily
+      // erase printed detail. Require structural change against the shutter,
+      // confirmed by distinct camera frames, never repeated timer inspections.
+      const removed = presence === 'empty' && this.hasReference && !stillShowsCapturedScene(gray, this.captured!);
+      this.emptyFrames = removed ? this.emptyFrames + Number(freshFrame) : 0;
+      this.occludedFrames = changedFromCapture && presence === 'uncertain' ? this.occludedFrames + Number(freshFrame) : 0;
+      this.changedFrames = changedFromCapture && presence === 'card' ? this.changedFrames + Number(freshFrame) : 0;
+      if (this.emptyFrames >= 2 || this.occludedFrames >= 2) this.confirmedTransition = true;
+      // A changed frame is a candidate, not a permanently latched permission.
+      // Return to the photographed card cancels it unless removal/occlusion
+      // was actually confirmed (which allows identical cards to be scanned).
+      this.movedSinceCapture = this.confirmedTransition || (changedFromCapture && this.changedFrames >= 2);
     }
     if (presence !== 'card' || this.awaitingNextCard || !previous) {
       this.state = 'waiting';
@@ -176,6 +210,7 @@ export class MotionDetector {
     if (deadline !== null && now >= deadline) this.state = 'ready';
     return { score: this.score, noise: this.noise, state: this.state,
       awaitingNextCard: this.awaitingNextCard, cycle: this.cycle,
+      placementPending: this.awaitingNextCard && this.changedFrames > 0,
       stability: this.stableStart === null ? 0 : Math.min(1, Math.max(0, (now - this.stableStart) / this.stabilityMs)) };
   }
 }

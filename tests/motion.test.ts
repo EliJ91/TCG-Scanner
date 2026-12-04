@@ -9,6 +9,69 @@ function sample(d: MotionDetector, frame: Uint8Array, now: number) {
 }
 
 describe('card-gated motion', () => {
+  it('does not release the duplicate guard when exposure temporarily hides printed detail for multiple frames', () => {
+    const d = new MotionDetector(10, 0.9995), card = printedCard();
+    sample(d, card, 0); sample(d, card, 33); d.advance(43); d.consume();
+    const dim = card.map(value => Math.round(value * 0.05));
+    expect(presence.detect(dim)).toBe('empty');
+    for (const now of [66, 99, 132]) sample(d, dim, now);
+    for (const now of [165, 198, 231, 264, 297]) expect(sample(d, card, now)).toMatchObject({ state: 'waiting', awaitingNextCard: true });
+    expect(d.advance(310).state).toBe('waiting');
+  });
+
+  it('cancels an isolated changed-frame trigger when the already-scanned card returns', () => {
+    const d = new MotionDetector(10, 0.9995), card = printedCard();
+    sample(d, card, 0); sample(d, card, 33); d.advance(43); d.consume();
+    sample(d, printedCard(2), 66);
+    for (const now of [99, 132, 165, 198]) expect(sample(d, card, now)).toMatchObject({ state: 'waiting', awaitingNextCard: true });
+    expect(d.advance(210).state).toBe('waiting');
+  });
+
+  it('does not treat several defocused frames as removal or another physical placement', () => {
+    const d = new MotionDetector(10, 0.9995), card = printedCard();
+    sample(d, card, 0); sample(d, card, 33); d.advance(43); d.consume();
+    let blurred = card;
+    for (let i = 0; i < 8; i++) blurred = softenedFrame(blurred);
+    for (const now of [66, 99, 132]) d.update(blurred, now, presence.detect(blurred), false);
+    for (const now of [165, 198, 231, 264]) expect(sample(d, card, now)).toMatchObject({ state: 'waiting', awaitingNextCard: true });
+  });
+
+  it('revokes a changed-card candidate if the original card returns before the shutter deadline', () => {
+    const d = new MotionDetector(100, 0.9995), card = printedCard(), next = printedCard(2);
+    sample(d, card, 0); sample(d, card, 33); d.advance(133); d.consume();
+    sample(d, next, 166); sample(d, next, 199);
+    expect(d.deadline).toBe(299);
+    expect(d.update(card, 299, 'card', true, false)).toMatchObject({ state: 'waiting', awaitingNextCard: true });
+    expect(d.deadline).toBeNull();
+    expect(d.advance(350).state).toBe('waiting');
+  });
+
+  it.each(['tone', 'glare', 'bands'] as const)('does not repeat a stationary scan through changing %s and subsequent stillness', kind => {
+    const d = new MotionDetector(10, 0.9995), card = printedCard();
+    sample(d, card, 0); sample(d, card, 33); d.advance(43); d.consume();
+    for (let frame = 0; frame < 120; frame++) {
+      const adjusted = kind === 'tone'
+        ? card.map(value => Math.round(255 * (value / 255) ** (1 + 0.8 * Math.sin(frame * 0.15))))
+        : kind === 'bands' ? sensorNoise(flickeringFrame(card, frame * 0.2), frame, 8)
+        : card.map((value, index) => Math.min(255, value + 100 * (0.5 + 0.5 * Math.sin(frame * 0.15))
+          * Math.exp(-((index % 160 - 80) ** 2 / 400 + (Math.floor(index / 160) - 60) ** 2 / 900))));
+      sample(d, adjusted, 66 + frame * 33);
+      expect(d.advance(76 + frame * 33).state).not.toBe('ready');
+    }
+    for (const now of [4060, 4093, 4126]) expect(sample(d, card, now).awaitingNextCard).toBe(true);
+    expect(d.advance(4140).state).toBe('waiting');
+  });
+
+  it('cannot confirm a placement by counting a deadline check as another camera frame', () => {
+    const d = new MotionDetector(10, 0.9995), card = printedCard(), next = printedCard(2);
+    sample(d, card, 0); sample(d, card, 33); d.advance(43); d.consume();
+    expect(d.update(next, 66, 'card', true, true).awaitingNextCard).toBe(true);
+    expect(d.update(next, 76, 'card', true, false).awaitingNextCard).toBe(true);
+    expect(d.advance(80).state).toBe('waiting');
+    expect(d.update(next, 99, 'card', true, true).awaitingNextCard).toBe(false);
+    expect(d.advance(109).state).toBe('ready');
+  });
+
   it.each([8, 248])('ignores changing camera noise and one-pixel vibration on background %i at ignore 95', background => {
     const d = new MotionDetector(10, 0.9995), card = printedCard(0, background, background);
     const first = sensorNoise(card, 1);
@@ -18,8 +81,9 @@ describe('card-gated motion', () => {
       expect(sample(d, unchanged, 66 + frame * 33)).toMatchObject({ state: 'waiting', awaitingNextCard: true });
     }
     // A real placement is still allowed after ignoring the noise.
-    sample(d, coveredCard(card), 2200); sample(d, card, 2233); sample(d, card, 2266);
-    expect(d.advance(2276).state).toBe('ready');
+    sample(d, coveredCard(card), 2200); sample(d, coveredCard(card), 2233);
+    sample(d, card, 2266); sample(d, card, 2299);
+    expect(d.advance(2309).state).toBe('ready');
   });
 
   it('does not rearm after one frame loses card detail and the unchanged card returns', () => {
@@ -42,8 +106,9 @@ describe('card-gated motion', () => {
     expect(sample(d, first, 66).awaitingNextCard).toBe(true);
     // Only part of the card moves; the settled image is byte-for-byte identical.
     sample(d, coveredCard(first), 99);
-    expect(sample(d, first, 132).awaitingNextCard).toBe(false);
-    sample(d, first, 165); expect(d.advance(175).state).toBe('ready'); d.consume();
+    sample(d, coveredCard(first), 120);
+    expect(sample(d, first, 153).awaitingNextCard).toBe(false);
+    sample(d, first, 186); expect(d.advance(196).state).toBe('ready'); d.consume();
     expect(sample(d, first, 198).awaitingNextCard).toBe(true);
     const next = printedCard(1, background, background);
     sample(d, next, 231); sample(d, next, 264);
@@ -71,8 +136,9 @@ describe('card-gated motion', () => {
     const d = new MotionDetector(10, 1), first = lowContrastCard(background), next = lowContrastCard(background);
     sample(d, first, 0); sample(d, first, 33); expect(d.advance(43).state).toBe('ready'); d.consume();
     sample(d, coveredCard(first), 50);
-    expect(sample(d, next, 66).awaitingNextCard).toBe(false);
-    sample(d, next, 99); expect(d.advance(109).state).toBe('ready');
+    sample(d, coveredCard(first), 83);
+    expect(sample(d, next, 116).awaitingNextCard).toBe(false);
+    sample(d, next, 149); expect(d.advance(159).state).toBe('ready');
   });
 
   it.each([1, 8, 144])('does not identify noise on an empty surface as a card (seed %s)', seed => {
@@ -107,7 +173,9 @@ describe('card-gated motion', () => {
     detector.update(first, 166, 'card');
     expect(detector.update(moved, 199, 'card')).toMatchObject({ score: 1, state: 'waiting', awaitingNextCard: true });
     detector.update(emptyFrame(), 232, 'empty');
-    expect(detector.update(emptyFrame(), 265, 'empty').awaitingNextCard).toBe(false);
+    // Once averaged, the one-pixel checkerboard has no spatial structure to
+    // distinguish from a plain frame, so it cannot prove physical removal.
+    expect(detector.update(emptyFrame(), 265, 'empty').awaitingNextCard).toBe(true);
   });
 
   it('accumulates a slow placement against the captured frame rather than losing small per-frame changes', () => {
@@ -211,7 +279,7 @@ describe('card-gated motion', () => {
     d.consume();
     expect(sample(d, card, 66)).toMatchObject({ state: 'waiting', awaitingNextCard: true });
     expect(d.advance(100).state).toBe('waiting');
-    expect(sample(d, next, 110)).toMatchObject({ state: 'moving', awaitingNextCard: false });
+    expect(sample(d, next, 110)).toMatchObject({ state: 'waiting', awaitingNextCard: true, placementPending: true });
     expect(sample(d, next, 143)).toMatchObject({ state: 'stabilizing', stability: 0 });
     expect(d.advance(153).state).toBe('ready');
     d.consume();

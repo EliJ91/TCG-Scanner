@@ -691,7 +691,7 @@ describe('manual capture, continuous errors, and batch naming', () => {
     expect(mocks.capture).toHaveBeenCalledTimes(1);
 
     // Identical cards are recognized from the placement, never by artwork IDs.
-    await tick(33, coveredCard(first)); await settle(first);
+    await tick(33, coveredCard(first)); await tick(33, coveredCard(first)); await settle(first);
     expect(mocks.capture).toHaveBeenCalledTimes(2);
     await tick(33, empty);
     expect(mocks.capture).toHaveBeenCalledTimes(2);
@@ -731,8 +731,30 @@ describe('manual capture, continuous errors, and batch naming', () => {
     }
     await tick(33, card); await tick(33, card); await tick(33, card); await tick(200, card);
     expect(mocks.capture).toHaveBeenCalledOnce();
-    await tick(33, coveredCard(card));
+    await tick(33, coveredCard(card)); await tick(33, coveredCard(card));
     await tick(33, card); await tick(33, card); await tick(33, card); await tick(100);
+    expect(mocks.capture).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    { background: 8, flipped: false }, { background: 248, flipped: false },
+    { background: 8, flipped: true }, { background: 248, flipped: true },
+  ])('keeps an already-scanned card blocked through exposure, focus loss and a transient changed frame ($background, flipped $flipped)', async ({ background, flipped }) => {
+    const card = printedCard(0, background, background), dim = card.map(value => Math.round(value * 0.05));
+    let blurred = card;
+    for (let i = 0; i < 8; i++) blurred = softenedFrame(blurred);
+    const { tick } = await startAutoPreview(10, card, flipped, { settings: { sensitivity: 0.9995 }, videoFrames: true });
+    await tick(); await tick(33, card); await tick(10);
+    expect(mocks.capture).toHaveBeenCalledOnce();
+    for (const disturbance of [dim, blurred]) {
+      await tick(33, disturbance); await tick(33, disturbance); await tick(33, disturbance);
+      await tick(33, card); await tick(33, card); await tick(33, card); await tick(100, card);
+      expect(mocks.capture).toHaveBeenCalledOnce();
+    }
+    await tick(33, printedCard(2, background, background));
+    await tick(33, card); await tick(33, card); await tick(33, card); await tick(100, card);
+    expect(mocks.capture).toHaveBeenCalledOnce();
+    await tick(33, coveredCard(card)); await tick(33, coveredCard(card));
+    await tick(33, card); await tick(33, card); await tick(33, card); await tick(10);
     expect(mocks.capture).toHaveBeenCalledTimes(2);
   });
   it.each([8, 248])('does not photograph camera noise on the empty background at ignore 95 (%i)', async background => {

@@ -361,11 +361,12 @@ export function useScanner() {
       const presence = placed ? appearance : 'uncertain';
       if (presence !== 'card' || zoom !== focusZoom) focus.reset();
       focusZoom = zoom;
+      const newCameraFrame = freshFrame || video.currentTime !== focusFrameTime;
       const focused = presence === 'card'
-        && focus.update(focusGray, canvas.width, freshFrame || video.currentTime !== focusFrameTime, camera.current?.focusDistance);
+        && focus.update(focusGray, canvas.width, newCameraFrame, camera.current?.focusDistance);
       focusFrameTime = video.currentTime;
-      const next = detector.current.update(gray, now, presence, focused);
-      if (next.awaitingNextCard) focus.reset();
+      const next = detector.current.update(gray, now, presence, focused, newCameraFrame);
+      if (next.awaitingNextCard && !next.placementPending) focus.reset();
       next.awaitingPlacement = placement.waiting && !placed;
       return next;
     };
